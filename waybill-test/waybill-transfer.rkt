@@ -1,6 +1,6 @@
 #lang racket/base
-(require rackunit racket/file waybill)
 (module+ test
+  (require rackunit racket/file waybill)
   (define root (make-temporary-file "waybill-test-~a" 'directory))
   (define digest "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
   (dynamic-wind
