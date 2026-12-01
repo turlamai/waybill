@@ -1,7 +1,7 @@
 #lang racket/base
 
 ;; Transfer primitives adapted from Rivet (MIT), revision 36954cb1f19cf28bd0fb7b53696d81db5a55365e.
-(require racket/file racket/path racket/port racket/string net/url net/http-client openssl)
+(require racket/file racket/path racket/port racket/string net/url net/http-client openssl racket/async-channel)
 (provide receive-artifact! verify-artifact! download-artifact!)
 
 (define (wait-for-download-bytes! in buffer
@@ -171,31 +171,40 @@
                             #:total-timeout-seconds [total 1800])
   (unless (and (real? total) (positive? total) (< total +inf.0))
     (raise-argument-error 'download-artifact! "finite positive timeout" total))
-  ;; A worker owns the network resources. On cancellation or timeout, break
-  ;; it and wait for dynamic-wind cleanup before destroying its custodian.
+  ;; The caller owns staging and final placement. The network worker may
+  ;; be terminated by its custodian, but cannot publish the destination.
+  (define target (path->complete-path destination))
+  (make-parent-directory* target)
+  (define staging #f)
   (define owner (make-custodian))
-  (define result (make-channel))
-  (define worker
-    (parameterize ([current-custodian owner])
-      (thread
-       (lambda ()
-         (with-handlers ([exn? (lambda (e) (channel-put result (cons 'error e)))])
-           (call-with-https-response
-            url
-            (lambda (in)
-              (receive-artifact! in destination #:size size #:sha256 digest
-                                 #:maximum-bytes maximum #:validate validate
-                                 #:on-progress progress #:stall-timeout-seconds stall
-                                 #:total-timeout-seconds total)))
-           (channel-put result (cons 'ok destination)))))))
+  (define result (make-async-channel))
   (dynamic-wind
     void
     (lambda ()
-      (define outcome (sync/timeout total result))
+      (parameterize-break #f
+        (set! staging (make-temporary-file "waybill-download-~a" 'directory
+                                          (path-only target))))
+      (define staged (build-path staging "artifact"))
+      (parameterize ([current-custodian owner])
+        (thread
+         (lambda ()
+           (with-handlers ([exn? (lambda (e) (async-channel-put result (cons 'error e)))])
+             (call-with-https-response
+              url
+              (lambda (in)
+                (receive-artifact! in staged #:size size #:sha256 digest
+                                   #:maximum-bytes maximum #:validate validate
+                                   #:on-progress progress #:stall-timeout-seconds stall
+                                   #:total-timeout-seconds total)))
+             (async-channel-put result (cons 'ok staged))))))
+      (define outcome (sync/timeout/enable-break total result))
       (unless outcome (error 'download-artifact! "download deadline exceeded"))
-      (if (eq? (car outcome) 'error) (raise (cdr outcome)) (cdr outcome)))
+      (when (eq? (car outcome) 'error) (raise (cdr outcome)))
+      (custodian-shutdown-all owner)
+      (rename-file-or-directory staged target #t)
+      destination)
     (lambda ()
       (parameterize-break #f
-        (when (thread-running? worker) (break-thread worker))
-        (sync/timeout 2 (thread-dead-evt worker))
-        (custodian-shutdown-all owner)))))
+        (custodian-shutdown-all owner)
+        (when (and staging (directory-exists? staging))
+          (delete-directory/files staging))))))
