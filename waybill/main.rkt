@@ -1,3 +1,123 @@
 #lang racket/base
 
-;; The package scaffold reserves the collection for the future public API.
+;; Transfer primitives adapted from Rivet (MIT), revision 36954cb1f19cf28bd0fb7b53696d81db5a55365e.
+(require racket/file racket/path racket/port racket/string)
+(provide receive-artifact! verify-artifact!)
+
+(define (wait-for-download-bytes! in buffer
+                                  #:stall-seconds stall-seconds
+                                  #:total-deadline total-deadline)
+  ;; Blocks until at least one byte is available, the peer reaches EOF, the
+  ;; stall deadline passes, or the total deadline fires. Returns the byte
+  ;; count, eof, 'stall, or 'total respectively.
+  ;; handle-evt normalizes the peek completion to a single value regardless
+  ;; of how many values the underlying event produces.
+  (define ready
+    (sync/timeout stall-seconds
+                  (handle-evt
+                   (peek-bytes-avail!-evt (make-bytes 4) 0 #f in)
+                   (lambda (_peeked) 'ready))
+                  total-deadline))
+  (cond
+    [(not ready) 'stall]
+    [(eq? ready total-deadline) 'total]
+    [else
+     (define count (read-bytes-avail! buffer in))
+     count]))
+
+(define (copy-limited! in out limit
+                       #:who [who 'copy-limited!]
+                       #:on-progress [on-progress void]
+                       #:progress-every [progress-every 1]
+                       #:stall-seconds [stall-seconds 60]
+                       #:total-seconds [total-seconds #f])
+  ;; Report the initial zero and the final byte count. Intermediate reports are
+  ;; separated by at least progress-every bytes so fast links do not flood UI
+  ;; pollers. This helper stays private; download-update is the public contract.
+  ;; A stalled peer (no bytes for stall-seconds) and an optional total deadline
+  ;; raise instead of parking the backend serve thread forever.
+  (unless (and (real? stall-seconds) (> stall-seconds 0))
+    (raise-argument-error who "positive real?" stall-seconds))
+  (unless (or (not total-seconds) (and (real? total-seconds) (> total-seconds 0)))
+    (raise-argument-error who "(or/c #f positive real?)" total-seconds))
+  (define buffer (make-bytes 65536))
+  (define total-deadline
+    (and total-seconds
+         (alarm-evt (+ (current-inexact-milliseconds) (* total-seconds 1000)))))
+  (on-progress 0)
+  (let loop ([total 0] [last-reported 0])
+    (define count
+      (wait-for-download-bytes! in buffer
+                                #:stall-seconds stall-seconds
+                                #:total-deadline
+                                (or total-deadline never-evt)))
+    (cond
+      [(eq? count 'stall)
+       (error who "download stalled: no bytes for ~a seconds" stall-seconds)]
+      [(eq? count 'total)
+       (error who "download exceeded its ~a second total deadline" total-seconds)]
+      [(eof-object? count)
+       (unless (= last-reported total) (on-progress total))
+       total]
+      [else
+       (define next (+ total count))
+       (when (> next limit)
+         (error who "response exceeds permitted byte limit"))
+       (write-bytes buffer out 0 count)
+       (when (>= (- next last-reported) progress-every)
+         (on-progress next)
+         (set! last-reported next))
+       (loop next last-reported)])))
+
+
+;; The caller authenticates metadata and supplies the framework-specific
+;; signature verifier. No manifest or installation policy belongs here.
+(define (verify-artifact! path size digest #:validate [validate void])
+  (unless (= (file-size path) size)
+    (error 'verify-artifact! "artifact size does not match authenticated metadata"))
+  (define actual
+    (call-with-input-file path
+      (lambda (in)
+        (apply string-append
+               (for/list ([b (in-bytes (sha256-bytes in))])
+                 (define h (number->string b 16))
+                 (if (= (string-length h) 1) (string-append "0" h) h))))
+      #:mode 'binary))
+  (unless (string-ci=? actual digest)
+    (error 'verify-artifact! "artifact SHA-256 does not match authenticated metadata"))
+  (validate path)
+  path)
+
+(define (receive-artifact! in destination
+                           #:size size #:sha256 digest
+                           #:maximum-bytes maximum
+                           #:validate [validate void]
+                           #:on-progress [progress void]
+                           #:stall-timeout-seconds [stall 60]
+                           #:total-timeout-seconds [total #f])
+  (unless (and (exact-nonnegative-integer? size)
+               (exact-nonnegative-integer? maximum) (<= size maximum))
+    (error 'receive-artifact! "artifact size exceeds configured limit or is invalid"))
+  (unless (and (string? digest) (regexp-match? #px"^[0-9a-fA-F]{64}$" digest))
+    (raise-argument-error 'receive-artifact! "64-digit SHA-256 hex string" digest))
+  (define target (path->complete-path destination))
+  (make-parent-directory* target)
+  (define temporary #f)
+  (dynamic-wind
+    void
+    (lambda ()
+      (parameterize-break #f
+        (set! temporary (make-temporary-file "waybill-artifact-~a" #f (path-only target))))
+      (call-with-output-file temporary
+        #:exists 'truncate/replace #:mode 'binary
+        (lambda (out)
+          (copy-limited! in out size #:who 'receive-artifact!
+                         #:on-progress progress
+                         #:progress-every (max 1 (quotient size 100))
+                         #:stall-seconds stall #:total-seconds total)))
+      (verify-artifact! temporary size digest #:validate validate)
+      (rename-file-or-directory temporary target #t)
+      destination)
+    (lambda ()
+      (when (and temporary (file-exists? temporary))
+        (delete-file temporary)))))
