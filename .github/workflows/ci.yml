@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Racket ${{ matrix.racket }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        racket: ["9.0", "9.3"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: Bogdanp/setup-racket@2466913449df77df2bad149d1f2fc4e1ea4795dd # v1.15
+        with:
+          architecture: x64
+          distribution: full
+          variant: CS
+          version: ${{ matrix.racket }}
+      - name: Install package
+        run: raco pkg install --auto --no-docs --name waybill --link "${{ github.workspace }}"
+      - name: Test
+        run: raco test -p waybill
+      - name: Build documentation and check dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: raco setup --doc-index --check-pkg-deps --pkgs waybill
+      - name: Verify the rendered manual
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          raco scribble --htmls --dest "$RUNNER_TEMP/waybill-docs" waybill-doc/scribblings/waybill.scrbl
+          test -s "$RUNNER_TEMP/waybill-docs/waybill/index.html"
