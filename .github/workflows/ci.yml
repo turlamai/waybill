@@ -41,5 +41,5 @@ jobs:
       - name: Verify the rendered manual
         if: matrix.os == 'ubuntu-latest'
         run: |
-          raco scribble --htmls --dest "$RUNNER_TEMP/waybill-docs" waybill-doc/scribblings/waybill.scrbl
+          raco scribble ++xref-in setup/xref load-collections-xref --htmls --dest "$RUNNER_TEMP/waybill-docs" waybill-doc/scribblings/waybill.scrbl
           test -s "$RUNNER_TEMP/waybill-docs/waybill/index.html"
