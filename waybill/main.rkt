@@ -1,8 +1,8 @@
 #lang racket/base
 
 ;; Transfer primitives adapted from Rivet (MIT), revision 36954cb1f19cf28bd0fb7b53696d81db5a55365e.
-(require racket/file racket/path racket/port racket/string)
-(provide receive-artifact! verify-artifact!)
+(require racket/file racket/path racket/port racket/string net/url net/http-client openssl)
+(provide receive-artifact! verify-artifact! download-artifact!)
 
 (define (wait-for-download-bytes! in buffer
                                   #:stall-seconds stall-seconds
@@ -85,7 +85,8 @@
       #:mode 'binary))
   (unless (string-ci=? actual digest)
     (error 'verify-artifact! "artifact SHA-256 does not match authenticated metadata"))
-  (validate path)
+  (when (eq? (validate path) #f)
+    (error 'verify-artifact! "caller rejected artifact"))
   path)
 
 (define (receive-artifact! in destination
@@ -121,3 +122,80 @@
     (lambda ()
       (when (and temporary (file-exists? temporary))
         (delete-file temporary)))))
+
+;; Require HTTPS at every hop, including relative redirects. Use a verifying
+;; TLS context rather than the http-client boolean SSL convenience mode.
+(define (call-with-https-response url-string consume [remaining 10])
+  (define u (string->url url-string))
+  (unless (and (equal? (url-scheme u) "https") (url-host u)
+               (not (url-user u)))
+    (error 'download-artifact! "artifact URL must use HTTPS without userinfo"))
+  (define conn (http-conn-open (url-host u) #:port (or (url-port u) 443)
+                               #:ssl? (ssl-secure-client-context)))
+  (define next
+    (dynamic-wind
+      void
+      (lambda ()
+        (define-values (status headers in)
+          (http-conn-sendrecv! conn
+           (url->string (struct-copy url u [scheme #f] [host #f] [port #f]
+                                     [user #f] [fragment #f]))
+           #:headers '("User-Agent: Waybill/1" "Accept-Encoding: identity")))
+        (dynamic-wind
+          void
+          (lambda ()
+            (define m (regexp-match #rx#"^HTTP/[0-9.]+[ ]+([0-9][0-9][0-9])" status))
+            (define code (and m (string->number (bytes->string/latin-1 (cadr m)))))
+            (cond
+              [(memv code '(301 302 303 307 308))
+               (unless (positive? remaining)
+                 (error 'download-artifact! "redirect limit exceeded"))
+               (define location
+                 (for/or ([h (in-list headers)])
+                   (define match (regexp-match #rx#"^(?i:location):[ \t]*(.*)$" h))
+                   (and match (string-trim (bytes->string/latin-1 (cadr match))))))
+               (unless location (error 'download-artifact! "redirect lacks Location"))
+               (url->string (combine-url/relative u location))]
+              [(equal? code 200)
+               (consume in)
+               #f]
+              [else (error 'download-artifact! "unexpected HTTP status: ~a" code)]))
+          (lambda () (close-input-port in))))
+      (lambda () (http-conn-close! conn))))
+  (when next (call-with-https-response next consume (sub1 remaining))))
+
+(define (download-artifact! url destination
+                            #:size size #:sha256 digest #:maximum-bytes maximum
+                            #:validate [validate void] #:on-progress [progress void]
+                            #:stall-timeout-seconds [stall 60]
+                            #:total-timeout-seconds [total 1800])
+  (unless (and (real? total) (positive? total) (< total +inf.0))
+    (raise-argument-error 'download-artifact! "finite positive timeout" total))
+  ;; A worker owns the network resources. On cancellation or timeout, break
+  ;; it and wait for dynamic-wind cleanup before destroying its custodian.
+  (define owner (make-custodian))
+  (define result (make-channel))
+  (define worker
+    (parameterize ([current-custodian owner])
+      (thread
+       (lambda ()
+         (with-handlers ([exn? (lambda (e) (channel-put result (cons 'error e)))])
+           (call-with-https-response
+            url
+            (lambda (in)
+              (receive-artifact! in destination #:size size #:sha256 digest
+                                 #:maximum-bytes maximum #:validate validate
+                                 #:on-progress progress #:stall-timeout-seconds stall
+                                 #:total-timeout-seconds total)))
+           (channel-put result (cons 'ok destination)))))))
+  (dynamic-wind
+    void
+    (lambda ()
+      (define outcome (sync/timeout total result))
+      (unless outcome (error 'download-artifact! "download deadline exceeded"))
+      (if (eq? (car outcome) 'error) (raise (cdr outcome)) (cdr outcome)))
+    (lambda ()
+      (parameterize-break #f
+        (when (thread-running? worker) (break-thread worker))
+        (sync/timeout 2 (thread-dead-evt worker))
+        (custodian-shutdown-all owner)))))
