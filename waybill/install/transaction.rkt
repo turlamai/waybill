@@ -10,6 +10,9 @@
           (path-add-extension target #".waybill-old" #".")
           (path-add-extension target #".waybill-pending" #".")))
 
+(define (marker-temp target)
+  (path-add-extension target #".waybill-journal" #"."))
+
 (define (present? p)
   (or (file-exists? p) (directory-exists? p) (link-exists? p)))
 
@@ -29,7 +32,8 @@
 (define (recover-file-install! destination)
   (define target (path->complete-path destination))
   (define-values (staged backup pending) (paths target))
-  (check-paths! target staged backup pending)
+  (define journal (marker-temp target))
+  (check-paths! target staged backup pending journal)
   (cond
     [(regular? pending)
      (define mode (file->string pending))
@@ -44,6 +48,7 @@
         (remove-file! target)]
        [else (error 'recover-file-install! "invalid transaction marker")])
      (remove-file! staged)
+     (remove-file! journal)
      (remove-file! pending)
      'rolled-back]
     [else
@@ -54,23 +59,25 @@
          (error 'recover-file-install! "backup exists without installed file"))
        (remove-file! backup))
      (remove-file! staged)
+     (remove-file! journal)
      'clean]))
 
 (define (install-file! source destination #:check [check (lambda (_) #t)])
   (define input (simplify-path (path->complete-path source)))
   (define target (simplify-path (path->complete-path destination)))
   (define-values (staged backup pending) (paths target))
+  (define journal (marker-temp target))
   (unless (regular? input)
     (raise-argument-error 'install-file! "existing regular source file" source))
-  (when (for/or ([p (in-list (list target staged backup pending))])
+  (when (for/or ([p (in-list (list target staged backup pending journal))])
           (or (equal? input p)
               (and (regular? p)
                    (equal? (file-or-directory-identity input)
                            (file-or-directory-identity p)))))
     (error 'install-file! "source must not alias transaction paths"))
   (make-parent-directory* target)
-  (check-paths! target staged backup pending)
-  (when (or (present? staged) (present? backup) (present? pending))
+  (check-paths! target staged backup pending journal)
+  (when (or (present? staged) (present? backup) (present? pending) (present? journal))
     (error 'install-file! "unfinished transaction; recover before installation"))
   (with-handlers ([(lambda (_) #t)
                    (lambda (failure)
@@ -79,10 +86,11 @@
     (copy-file input staged)
     (unless (eq? #t (check staged))
       (error 'install-file! "staged file rejected"))
-    ;; The marker is written before moving the installed file. A break
-    ;; during this short sequence is deferred until marker creation ends.
+    ;; Publish a complete marker by same-directory rename. A process killed
+    ;; while writing the journal leaves no pending marker and no moved target.
     (parameterize-break #f
-      (display-to-file (if (regular? target) "replace" "fresh") pending))
+      (display-to-file (if (regular? target) "replace" "fresh") journal)
+      (rename-file-or-directory journal pending))
     (when (regular? target) (rename-file-or-directory target backup))
     (rename-file-or-directory staged target)
     ;; Removing the marker is the commit point; backup cleanup is postcommit.
