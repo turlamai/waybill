@@ -84,7 +84,9 @@
      (remove-file! journal)
      'clean]))
 
-(define (install-file! source destination #:check [check (lambda (_) #t)])
+(define (install-file! source destination
+                       #:check [check (lambda (_) #t)]
+                       #:health-check [health-check (lambda (_) #t)])
   (define input (simplify-path (path->complete-path source)))
   (define target (simplify-path (path->complete-path destination)))
   (when (or (equal? input (lock-path target))
@@ -92,14 +94,14 @@
                  (equal? (file-or-directory-identity input)
                          (file-or-directory-identity (lock-path target)))))
     (error 'install-file! "source must not alias lock file"))
-  (with-install-lock target (lambda () (install/locked! input target check)))
+  (with-install-lock target (lambda () (install/locked! input target check health-check)))
   destination)
 
-(define (install/locked! input target check)
+(define (install/locked! input target check health-check)
   (define-values (staged backup pending) (paths target))
   (define journal (marker-temp target))
   (unless (regular? input)
-    (raise-argument-error 'install-file! "existing regular source file" source))
+    (raise-argument-error 'install-file! "existing regular source file" input))
   (when (for/or ([p (in-list (list target staged backup pending journal))])
           (or (equal? input p)
               (and (regular? p)
@@ -124,6 +126,10 @@
       (rename-file-or-directory journal pending))
     (when (regular? target) (rename-file-or-directory target backup))
     (rename-file-or-directory staged target)
+    ;; Keep the rollback state until the installed version passes its check.
+    ;; The callback must not leave the target running or locked on failure.
+    (unless (eq? #t (health-check target))
+      (error 'install-file! "installed file failed health check"))
     ;; Removing the marker is the commit point; backup cleanup is postcommit.
     (parameterize-break #f (delete-file pending)))
   (remove-file! backup)
