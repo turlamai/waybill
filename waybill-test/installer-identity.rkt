@@ -1,0 +1,17 @@
+#lang racket/base
+(module+ test
+  (require rackunit waybill/packaging/identity)
+  (check-equal? (rivet-legacy-upgrade-code "com.example.app")
+                "c7adac8b-8948-560f-8b22-5c0408d55b17")
+  (check-equal? (glaze-legacy-upgrade-code "com.example.app")
+                "{A003F1DA-1799-5EE5-9F2B-3CEEF6C6153A}")
+  (check-equal? (rivet-legacy-upgrade-code "com.turlamai.taskly")
+                "fd0c1666-48eb-5731-a4fd-1fb87ea5c708")
+  (check-equal? (glaze-legacy-upgrade-code "com.turlamai.taskly")
+                "{F9C8B8E0-5DD5-55D4-B832-030AB9A120DD}")
+  (check-equal? (check-upgrade-code 'test "c7adac8b-8948-560f-8b22-5c0408d55b17")
+                "{C7ADAC8B-8948-560F-8B22-5C0408D55B17}")
+  (check-equal? (check-upgrade-code 'test "{a003f1da-1799-5ee5-9f2b-3ceef6c6153a}")
+                "{A003F1DA-1799-5EE5-9F2B-3CEEF6C6153A}")
+  (for ([invalid (in-list (list #f "" "bad" "{A003F1DA-1799-5EE5-9F2B-3CEEF6C6153A"))])
+    (check-exn exn:fail:contract? (lambda () (check-upgrade-code 'test invalid)))))
