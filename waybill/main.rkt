@@ -175,9 +175,15 @@
                             #:total-timeout-seconds [total 1800])
   (unless (and (real? total) (positive? total) (< total +inf.0))
     (raise-argument-error 'download-artifact! "finite positive timeout" total))
+  (unless (or (not progress-every) (exact-positive-integer? progress-every))
+    (raise-argument-error 'download-artifact! "(or/c #f exact-positive-integer?)" progress-every))
+  (unless (and (exact-nonnegative-integer? size)
+               (exact-nonnegative-integer? maximum) (<= size maximum))
+    (error 'download-artifact! "artifact size exceeds configured limit or is invalid"))
   ;; The caller owns staging and final placement. The network worker may
   ;; be terminated by its custodian, but cannot publish the destination.
   (define target (path->complete-path destination))
+  (make-parent-directory* target)
   (make-parent-directory* target)
   (define staging #f)
   (define owner (make-custodian))
