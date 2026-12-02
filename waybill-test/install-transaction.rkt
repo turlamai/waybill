@@ -25,6 +25,25 @@
         (install-file! src dst #:check (lambda (_) #f))))
       (check-equal? (file->string dst) "old")
       (check-equal? (length (directory-list scratch)) 3)
+      (check-exn #rx"existing regular source"
+                 (lambda () (install-file! (build-path scratch "missing") dst)))
+      (check-exn #rx"health check"
+                 (lambda ()
+                   (install-file! src dst
+                     #:health-check (lambda (installed)
+                                      (check-equal? (file->string installed) "new")
+                                      #f))))
+      (check-equal? (file->string dst) "old")
+      (check-equal? (length (directory-list scratch)) 3)
+      (check-exn #rx"probe error"
+                 (lambda ()
+                   (install-file! src dst #:health-check (lambda (_) (error "probe error")))))
+      (check-equal? (file->string dst) "old")
+      (define fresh (build-path scratch "fresh"))
+      (check-exn #rx"health check"
+                 (lambda () (install-file! src fresh #:health-check (lambda (_) #f))))
+      (check-false (file-exists? fresh))
+      (delete-file (path-add-extension fresh #".waybill-lock" #"."))
       ;; Process killed before the journal rename: original target survives.
       (display-to-file "rep" journal)
       (display-to-file "partial" new)
