@@ -94,6 +94,7 @@
                            #:maximum-bytes maximum
                            #:validate [validate void]
                            #:on-progress [progress void]
+                           #:progress-every [progress-every #f]
                            #:stall-timeout-seconds [stall 60]
                            #:total-timeout-seconds [total #f])
   (unless (and (exact-nonnegative-integer? size)
@@ -101,6 +102,8 @@
     (error 'receive-artifact! "artifact size exceeds configured limit or is invalid"))
   (unless (and (string? digest) (regexp-match? #px"^[0-9a-fA-F]{64}$" digest))
     (raise-argument-error 'receive-artifact! "64-digit SHA-256 hex string" digest))
+  (unless (or (not progress-every) (exact-positive-integer? progress-every))
+    (raise-argument-error 'receive-artifact! "(or/c #f exact-positive-integer?)" progress-every))
   (define target (path->complete-path destination))
   (make-parent-directory* target)
   (define temporary #f)
@@ -114,7 +117,7 @@
         (lambda (out)
           (copy-limited! in out size #:who 'receive-artifact!
                          #:on-progress progress
-                         #:progress-every (max 1 (quotient size 100))
+                         #:progress-every (or progress-every (max 1 (quotient size 100)))
                          #:stall-seconds stall #:total-seconds total)))
       (verify-artifact! temporary size digest #:validate validate)
       (rename-file-or-directory temporary target #t)
@@ -167,10 +170,16 @@
 (define (download-artifact! url destination
                             #:size size #:sha256 digest #:maximum-bytes maximum
                             #:validate [validate void] #:on-progress [progress void]
+                            #:progress-every [progress-every #f]
                             #:stall-timeout-seconds [stall 60]
                             #:total-timeout-seconds [total 1800])
-  (unless (and (real? total) (positive? total) (< total +inf.0))
-    (raise-argument-error 'download-artifact! "finite positive timeout" total))
+  (unless (or (not total) (and (real? total) (positive? total) (< total +inf.0)))
+    (raise-argument-error 'download-artifact! "(or/c #f finite-positive-real?)" total))
+  (unless (or (not progress-every) (exact-positive-integer? progress-every))
+    (raise-argument-error 'download-artifact! "(or/c #f exact-positive-integer?)" progress-every))
+  (unless (and (exact-nonnegative-integer? size)
+               (exact-nonnegative-integer? maximum) (<= size maximum))
+    (error 'download-artifact! "artifact size exceeds configured limit or is invalid"))
   ;; The caller owns staging and final placement. The network worker may
   ;; be terminated by its custodian, but cannot publish the destination.
   (define target (path->complete-path destination))
@@ -194,7 +203,7 @@
               (lambda (in)
                 (receive-artifact! in staged #:size size #:sha256 digest
                                    #:maximum-bytes maximum #:validate validate
-                                   #:on-progress progress #:stall-timeout-seconds stall
+                                   #:on-progress progress #:progress-every progress-every #:stall-timeout-seconds stall
                                    #:total-timeout-seconds total)))
              (async-channel-put result (cons 'ok staged))))))
       (define outcome (sync/timeout/enable-break total result))

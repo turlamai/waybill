@@ -10,6 +10,20 @@
       (define (receive bytes #:size [size 3] #:sha [sha digest] #:validate [validate void])
         (receive-artifact! (open-input-bytes bytes) dest #:size size #:sha256 sha
                            #:maximum-bytes 4 #:validate validate))
+      (define reports '())
+      (check-equal?
+       (receive-artifact! (open-input-bytes #"abc") dest
+                          #:size 3 #:sha256 digest #:maximum-bytes 4
+                          #:progress-every 10
+                          #:on-progress (lambda (n) (set! reports (cons n reports))))
+       dest)
+      (check-equal? (reverse reports) '(0 3))
+      (for ([interval (in-list '(0 -1 1.5))])
+        (check-exn exn:fail:contract?
+                   (lambda ()
+                     (receive-artifact! (open-input-bytes #"abc") dest
+                                        #:size 3 #:sha256 digest #:maximum-bytes 4
+                                        #:progress-every interval))))
       (check-equal? (receive #"abc") dest)
       (check-equal? (file->bytes dest) #"abc")
       (check-exn #rx"size" (lambda () (receive #"ab")))
