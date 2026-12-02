@@ -6,9 +6,17 @@ Waybill is a Racket library for downloading and validating software update artif
 
 ## Status
 
-The initial API is under development and validation. The package is unpublished, and neither framework has migrated yet.
+The initial API is under development and validation. The package is published in the [Racket package catalog](https://pkgs.racket-lang.org/), and neither framework has migrated yet.
 
 See the [architecture](docs/architecture.md) for the first implementation scope and how the two frameworks will integrate.
+
+## Install
+
+Install from the catalog:
+
+```sh
+raco pkg install waybill
+```
 
 ## API
 

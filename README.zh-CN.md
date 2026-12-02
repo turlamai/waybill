@@ -6,9 +6,17 @@ Waybill 是用于下载和校验软件更新产物的 Racket 库，计划首先�
 
 ## 状态
 
-初版 API 已进入开发验收，尚未发布，也尚未接入 Rivet 或 Glaze。
+初版 API 已进入开发验收，包已发布到 [Racket 包目录](https://pkgs.racket-lang.org/)，Rivet 和 Glaze 尚未接入。
 
 首轮实现范围和两个框架的接入方式见[架构说明](docs/architecture.md)。
+
+## 安装
+
+从包目录安装：
+
+```sh
+raco pkg install waybill
+```
 
 ## API
 
