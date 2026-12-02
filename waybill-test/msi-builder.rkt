@@ -1,0 +1,41 @@
+#lang racket/base
+(module+ test
+  (require rackunit racket/file waybill/packaging/msi)
+  (define calls '())
+  (ensure-wix-extensions! 'fixture
+    #:run (lambda (tool . args)
+            (set! calls (cons args calls))
+            (when (equal? args '("--version")) (display "5.0.2+build"))
+            #t))
+  (check-equal? (reverse calls)
+                '(("--version")
+                  ("extension" "add" "-g" "WixToolset.UI.wixext/5.0.2")
+                  ("extension" "add" "-g" "WixToolset.Util.wixext/5.0.2")))
+  (check-exn #rx"version" (lambda ()
+    (ensure-wix-extensions! 'fixture #:run (lambda args #f))))
+  (define scratch (make-temporary-file "msi-test-~a" 'directory))
+  (dynamic-wind
+    void
+    (lambda ()
+      (define source (build-path scratch "product.wxs"))
+      (define dest (build-path scratch "app.msi"))
+      (display-to-file "source" source)
+      (display-to-file "old" dest)
+      (define (runner ok?)
+        (lambda (tool build arch-flag arch e1 ext1 e2 ext2 output-flag output input)
+          (check-equal? (list build arch-flag arch e1 ext1 e2 ext2 output-flag)
+                        '("build" "-arch" "arm64" "-ext" "WixToolset.UI.wixext"
+                          "-ext" "WixToolset.Util.wixext" "-o"))
+          (check-equal? input (path->string source))
+          (display-to-file "new" output)
+          ok?))
+      (check-exn #rx"failed" (lambda ()
+        (build-msi! source dest #:architecture "arm64" #:wix 'fixture #:run (runner #f))))
+      (check-equal? (file->string dest) "old")
+      (check-exn #rx"nonempty" (lambda ()
+        (build-msi! source dest #:architecture "arm64" #:wix 'fixture #:run (lambda args #t))))
+      (check-equal? (build-msi! source dest #:architecture "arm64"
+                                #:wix 'fixture #:run (runner #t)) dest)
+      (check-equal? (file->string dest) "new")
+      (check-equal? (length (directory-list scratch)) 2))
+    (lambda () (delete-directory/files scratch))))
