@@ -102,6 +102,8 @@
     (error 'receive-artifact! "artifact size exceeds configured limit or is invalid"))
   (unless (and (string? digest) (regexp-match? #px"^[0-9a-fA-F]{64}$" digest))
     (raise-argument-error 'receive-artifact! "64-digit SHA-256 hex string" digest))
+  (unless (or (not progress-every) (exact-positive-integer? progress-every))
+    (raise-argument-error 'receive-artifact! "(or/c #f exact-positive-integer?)" progress-every))
   (define target (path->complete-path destination))
   (make-parent-directory* target)
   (define temporary #f)
@@ -168,7 +170,7 @@
 (define (download-artifact! url destination
                             #:size size #:sha256 digest #:maximum-bytes maximum
                             #:validate [validate void] #:on-progress [progress void]
-                           #:progress-every [progress-every #f]
+                            #:progress-every [progress-every #f]
                             #:stall-timeout-seconds [stall 60]
                             #:total-timeout-seconds [total 1800])
   (unless (and (real? total) (positive? total) (< total +inf.0))
