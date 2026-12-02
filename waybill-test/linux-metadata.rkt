@@ -1,0 +1,18 @@
+#lang racket/base
+(module+ test
+  (require rackunit waybill/packaging/linux-metadata)
+  (check-equal? (rivet-deb-package-name "My_App") "my-app")
+  (check-equal? (rivet-deb-package-name "_App_") "app--app-")
+  (check-equal? (rivet-rpm-package-name "My_App") "My_App")
+  (check-equal? (glaze-package-name "_App_") "app")
+  (check-equal? (glaze-package-name "My_App") "my-app")
+  (check-equal? (glaze-package-name "---") "app")
+  (check-equal? (glaze-package-version "1.2.3-beta-1") "1.2.3~beta.1")
+  (check-equal? (glaze-package-version "1.2.3") "1.2.3")
+  (check-equal? (deb-architecture 'x86_64) "amd64")
+  (check-equal? (deb-architecture 'aarch64) "arm64")
+  (check-equal? (rpm-architecture 'amd64) "x86_64")
+  (check-equal? (rpm-architecture 'arm64) "aarch64")
+  (check-equal? (appimage-architecture 'arm64) "aarch64")
+  (for ([f (in-list (list deb-architecture rpm-architecture appimage-architecture))])
+    (check-exn exn:fail:contract? (lambda () (f 'unknown)))))
