@@ -94,6 +94,7 @@
                            #:maximum-bytes maximum
                            #:validate [validate void]
                            #:on-progress [progress void]
+                           #:progress-every [progress-every #f]
                            #:stall-timeout-seconds [stall 60]
                            #:total-timeout-seconds [total #f])
   (unless (and (exact-nonnegative-integer? size)
@@ -114,7 +115,7 @@
         (lambda (out)
           (copy-limited! in out size #:who 'receive-artifact!
                          #:on-progress progress
-                         #:progress-every (max 1 (quotient size 100))
+                         #:progress-every (or progress-every (max 1 (quotient size 100)))
                          #:stall-seconds stall #:total-seconds total)))
       (verify-artifact! temporary size digest #:validate validate)
       (rename-file-or-directory temporary target #t)
@@ -167,6 +168,7 @@
 (define (download-artifact! url destination
                             #:size size #:sha256 digest #:maximum-bytes maximum
                             #:validate [validate void] #:on-progress [progress void]
+                           #:progress-every [progress-every #f]
                             #:stall-timeout-seconds [stall 60]
                             #:total-timeout-seconds [total 1800])
   (unless (and (real? total) (positive? total) (< total +inf.0))
@@ -194,7 +196,7 @@
               (lambda (in)
                 (receive-artifact! in staged #:size size #:sha256 digest
                                    #:maximum-bytes maximum #:validate validate
-                                   #:on-progress progress #:stall-timeout-seconds stall
+                                   #:on-progress progress #:progress-every progress-every #:stall-timeout-seconds stall
                                    #:total-timeout-seconds total)))
              (async-channel-put result (cons 'ok staged))))))
       (define outcome (sync/timeout/enable-break total result))
