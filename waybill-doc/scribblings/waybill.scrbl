@@ -25,3 +25,14 @@ the file. Download and receive publish only after verification.
 
 The caller authenticates feed bytes and chooses artifacts. Products and
 platform adapters own installation, restart and recovery.
+
+@section{Update channels}
+
+@tt{waybill/channel} exports @tt{valid-update-channel?} and
+@tt{channel-accepts-version?}. The former returns a boolean for the symbols
+@tt{stable}, @tt{beta}, and @tt{dev}. The latter validates the channel and
+SemVer string, then evaluates the existing Rivet/Glaze channel policy.
+Stable accepts releases, beta also accepts beta prerelease identifiers,
+and dev accepts all valid versions. Build metadata does not affect channel
+eligibility. The caller still chooses the desired channel and authenticates
+feed metadata before using the policy. SemVer validation remains in Keel.
