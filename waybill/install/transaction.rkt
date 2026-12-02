@@ -2,8 +2,9 @@
 (require racket/file racket/path)
 (provide install-file! recover-file-install!)
 
-;; Reserved sibling paths. The caller must hold exclusive access to the
-;; target and these paths, stop the application and authenticate the source.
+;; Reserved sibling paths. Cooperating installers share a persistent lock
+;; file; the caller must stop the application and authenticate the source.
+;; The parent directory must be trusted and the lock file must not be removed.
 ;; This protocol handles process interruption, not power-loss durability.
 (define (paths target)
   (values (path-add-extension target #".waybill-new" #".")
@@ -12,6 +13,24 @@
 
 (define (marker-temp target)
   (path-add-extension target #".waybill-journal" #"."))
+
+(define (lock-path target)
+  (path-add-extension target #".waybill-lock" #"."))
+
+;; Do not unlink the lock file: a waiter might still hold the old inode.
+;; OS advisory locks are released when the port/process closes.
+(define (with-install-lock target thunk)
+  (define lock (lock-path target))
+  (make-parent-directory* target)
+  (check-paths! lock)
+  (call-with-output-file lock
+    #:exists 'append
+    (lambda (port)
+      (unless (port-try-file-lock? port 'exclusive)
+        (error 'file-install "installation is locked by another operation"))
+      (dynamic-wind
+        void thunk
+        (lambda () (port-file-unlock port))))))
 
 (define (present? p)
   (or (file-exists? p) (directory-exists? p) (link-exists? p)))
@@ -30,7 +49,10 @@
 ;; Pending marker means commit has not been acknowledged. Restore the
 ;; previous installed file if present, or remove a new first installation.
 (define (recover-file-install! destination)
-  (define target (path->complete-path destination))
+  (define target (simplify-path (path->complete-path destination)))
+  (with-install-lock target (lambda () (recover/locked! target))))
+
+(define (recover/locked! target)
   (define-values (staged backup pending) (paths target))
   (define journal (marker-temp target))
   (check-paths! target staged backup pending journal)
@@ -65,6 +87,15 @@
 (define (install-file! source destination #:check [check (lambda (_) #t)])
   (define input (simplify-path (path->complete-path source)))
   (define target (simplify-path (path->complete-path destination)))
+  (when (or (equal? input (lock-path target))
+            (and (regular? input) (regular? (lock-path target))
+                 (equal? (file-or-directory-identity input)
+                         (file-or-directory-identity (lock-path target)))))
+    (error 'install-file! "source must not alias lock file"))
+  (with-install-lock target (lambda () (install/locked! input target check)))
+  destination)
+
+(define (install/locked! input target check)
   (define-values (staged backup pending) (paths target))
   (define journal (marker-temp target))
   (unless (regular? input)
@@ -81,7 +112,7 @@
     (error 'install-file! "unfinished transaction; recover before installation"))
   (with-handlers ([(lambda (_) #t)
                    (lambda (failure)
-                     (parameterize-break #f (recover-file-install! target))
+                     (parameterize-break #f (recover/locked! target))
                      (raise failure))])
     (copy-file input staged)
     (unless (eq? #t (check staged))
@@ -96,4 +127,4 @@
     ;; Removing the marker is the commit point; backup cleanup is postcommit.
     (parameterize-break #f (delete-file pending)))
   (remove-file! backup)
-  destination)
+  target)
