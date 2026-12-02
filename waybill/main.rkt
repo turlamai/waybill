@@ -1,3 +1,210 @@
 #lang racket/base
 
-;; The package scaffold reserves the collection for the future public API.
+;; Transfer primitives adapted from Rivet (MIT), revision 36954cb1f19cf28bd0fb7b53696d81db5a55365e.
+(require racket/file racket/path racket/port racket/string net/url net/http-client openssl racket/async-channel)
+(provide receive-artifact! verify-artifact! download-artifact!)
+
+(define (wait-for-download-bytes! in buffer
+                                  #:stall-seconds stall-seconds
+                                  #:total-deadline total-deadline)
+  ;; Blocks until at least one byte is available, the peer reaches EOF, the
+  ;; stall deadline passes, or the total deadline fires. Returns the byte
+  ;; count, eof, 'stall, or 'total respectively.
+  ;; handle-evt normalizes the peek completion to a single value regardless
+  ;; of how many values the underlying event produces.
+  (define ready
+    (sync/timeout stall-seconds
+                  (handle-evt
+                   (peek-bytes-avail!-evt (make-bytes 4) 0 #f in)
+                   (lambda (_peeked) 'ready))
+                  total-deadline))
+  (cond
+    [(not ready) 'stall]
+    [(eq? ready total-deadline) 'total]
+    [else
+     (define count (read-bytes-avail! buffer in))
+     count]))
+
+(define (copy-limited! in out limit
+                       #:who [who 'copy-limited!]
+                       #:on-progress [on-progress void]
+                       #:progress-every [progress-every 1]
+                       #:stall-seconds [stall-seconds 60]
+                       #:total-seconds [total-seconds #f])
+  ;; Report the initial zero and the final byte count. Intermediate reports are
+  ;; separated by at least progress-every bytes so fast links do not flood UI
+  ;; pollers. This helper stays private; download-update is the public contract.
+  ;; A stalled peer (no bytes for stall-seconds) and an optional total deadline
+  ;; raise instead of parking the backend serve thread forever.
+  (unless (and (real? stall-seconds) (> stall-seconds 0))
+    (raise-argument-error who "positive real?" stall-seconds))
+  (unless (or (not total-seconds) (and (real? total-seconds) (> total-seconds 0)))
+    (raise-argument-error who "(or/c #f positive real?)" total-seconds))
+  (define buffer (make-bytes 65536))
+  (define total-deadline
+    (and total-seconds
+         (alarm-evt (+ (current-inexact-milliseconds) (* total-seconds 1000)))))
+  (on-progress 0)
+  (let loop ([total 0] [last-reported 0])
+    (define count
+      (wait-for-download-bytes! in buffer
+                                #:stall-seconds stall-seconds
+                                #:total-deadline
+                                (or total-deadline never-evt)))
+    (cond
+      [(eq? count 'stall)
+       (error who "download stalled: no bytes for ~a seconds" stall-seconds)]
+      [(eq? count 'total)
+       (error who "download exceeded its ~a second total deadline" total-seconds)]
+      [(eof-object? count)
+       (unless (= last-reported total) (on-progress total))
+       total]
+      [else
+       (define next (+ total count))
+       (when (> next limit)
+         (error who "response exceeds permitted byte limit"))
+       (write-bytes buffer out 0 count)
+       (when (>= (- next last-reported) progress-every)
+         (on-progress next)
+         (set! last-reported next))
+       (loop next last-reported)])))
+
+
+;; The caller authenticates metadata and supplies the framework-specific
+;; signature verifier. No manifest or installation policy belongs here.
+(define (verify-artifact! path size digest #:validate [validate void])
+  (unless (= (file-size path) size)
+    (error 'verify-artifact! "artifact size does not match authenticated metadata"))
+  (define actual
+    (call-with-input-file path
+      (lambda (in)
+        (apply string-append
+               (for/list ([b (in-bytes (sha256-bytes in))])
+                 (define h (number->string b 16))
+                 (if (= (string-length h) 1) (string-append "0" h) h))))
+      #:mode 'binary))
+  (unless (string-ci=? actual digest)
+    (error 'verify-artifact! "artifact SHA-256 does not match authenticated metadata"))
+  (when (eq? (validate path) #f)
+    (error 'verify-artifact! "caller rejected artifact"))
+  path)
+
+(define (receive-artifact! in destination
+                           #:size size #:sha256 digest
+                           #:maximum-bytes maximum
+                           #:validate [validate void]
+                           #:on-progress [progress void]
+                           #:stall-timeout-seconds [stall 60]
+                           #:total-timeout-seconds [total #f])
+  (unless (and (exact-nonnegative-integer? size)
+               (exact-nonnegative-integer? maximum) (<= size maximum))
+    (error 'receive-artifact! "artifact size exceeds configured limit or is invalid"))
+  (unless (and (string? digest) (regexp-match? #px"^[0-9a-fA-F]{64}$" digest))
+    (raise-argument-error 'receive-artifact! "64-digit SHA-256 hex string" digest))
+  (define target (path->complete-path destination))
+  (make-parent-directory* target)
+  (define temporary #f)
+  (dynamic-wind
+    void
+    (lambda ()
+      (parameterize-break #f
+        (set! temporary (make-temporary-file "waybill-artifact-~a" #f (path-only target))))
+      (call-with-output-file temporary
+        #:exists 'truncate/replace #:mode 'binary
+        (lambda (out)
+          (copy-limited! in out size #:who 'receive-artifact!
+                         #:on-progress progress
+                         #:progress-every (max 1 (quotient size 100))
+                         #:stall-seconds stall #:total-seconds total)))
+      (verify-artifact! temporary size digest #:validate validate)
+      (rename-file-or-directory temporary target #t)
+      destination)
+    (lambda ()
+      (when (and temporary (file-exists? temporary))
+        (delete-file temporary)))))
+
+;; Require HTTPS at every hop, including relative redirects. Use a verifying
+;; TLS context rather than the http-client boolean SSL convenience mode.
+(define (call-with-https-response url-string consume [remaining 10])
+  (define u (string->url url-string))
+  (unless (and (equal? (url-scheme u) "https") (url-host u)
+               (not (url-user u)))
+    (error 'download-artifact! "artifact URL must use HTTPS without userinfo"))
+  (define conn (http-conn-open (url-host u) #:port (or (url-port u) 443)
+                               #:ssl? (ssl-secure-client-context)))
+  (define next
+    (dynamic-wind
+      void
+      (lambda ()
+        (define-values (status headers in)
+          (http-conn-sendrecv! conn
+           (url->string (struct-copy url u [scheme #f] [host #f] [port #f]
+                                     [user #f] [fragment #f]))
+           #:headers '("User-Agent: Waybill/1" "Accept-Encoding: identity")))
+        (dynamic-wind
+          void
+          (lambda ()
+            (define m (regexp-match #rx#"^HTTP/[0-9.]+[ ]+([0-9][0-9][0-9])" status))
+            (define code (and m (string->number (bytes->string/latin-1 (cadr m)))))
+            (cond
+              [(memv code '(301 302 303 307 308))
+               (unless (positive? remaining)
+                 (error 'download-artifact! "redirect limit exceeded"))
+               (define location
+                 (for/or ([h (in-list headers)])
+                   (define match (regexp-match #rx#"^(?i:location):[ \t]*(.*)$" h))
+                   (and match (string-trim (bytes->string/latin-1 (cadr match))))))
+               (unless location (error 'download-artifact! "redirect lacks Location"))
+               (url->string (combine-url/relative u location))]
+              [(equal? code 200)
+               (consume in)
+               #f]
+              [else (error 'download-artifact! "unexpected HTTP status: ~a" code)]))
+          (lambda () (close-input-port in))))
+      (lambda () (http-conn-close! conn))))
+  (when next (call-with-https-response next consume (sub1 remaining))))
+
+(define (download-artifact! url destination
+                            #:size size #:sha256 digest #:maximum-bytes maximum
+                            #:validate [validate void] #:on-progress [progress void]
+                            #:stall-timeout-seconds [stall 60]
+                            #:total-timeout-seconds [total 1800])
+  (unless (and (real? total) (positive? total) (< total +inf.0))
+    (raise-argument-error 'download-artifact! "finite positive timeout" total))
+  ;; The caller owns staging and final placement. The network worker may
+  ;; be terminated by its custodian, but cannot publish the destination.
+  (define target (path->complete-path destination))
+  (make-parent-directory* target)
+  (define staging #f)
+  (define owner (make-custodian))
+  (define result (make-async-channel))
+  (dynamic-wind
+    void
+    (lambda ()
+      (parameterize-break #f
+        (set! staging (make-temporary-file "waybill-download-~a" 'directory
+                                          (path-only target))))
+      (define staged (build-path staging "artifact"))
+      (parameterize ([current-custodian owner])
+        (thread
+         (lambda ()
+           (with-handlers ([exn? (lambda (e) (async-channel-put result (cons 'error e)))])
+             (call-with-https-response
+              url
+              (lambda (in)
+                (receive-artifact! in staged #:size size #:sha256 digest
+                                   #:maximum-bytes maximum #:validate validate
+                                   #:on-progress progress #:stall-timeout-seconds stall
+                                   #:total-timeout-seconds total)))
+             (async-channel-put result (cons 'ok staged))))))
+      (define outcome (sync/timeout/enable-break total result))
+      (unless outcome (error 'download-artifact! "download deadline exceeded"))
+      (when (eq? (car outcome) 'error) (raise (cdr outcome)))
+      (custodian-shutdown-all owner)
+      (rename-file-or-directory staged target #t)
+      destination)
+    (lambda ()
+      (parameterize-break #f
+        (custodian-shutdown-all owner)
+        (when (and staging (directory-exists? staging))
+          (delete-directory/files staging))))))

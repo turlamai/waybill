@@ -2,19 +2,26 @@
 
 @title{Waybill}
 @author{TurLamAI}
-
-Waybill is a Racket package scaffold for downloading and validating software
-update artifacts. Rivet and Glaze are its intended first consumers.
-
 @defmodule[waybill]
 
-@section{Package status}
+Waybill receives and verifies update artifacts using authenticated metadata
+supplied by the caller. The initial API is unpublished and under validation.
 
-The collection loads and has no public bindings yet.
+@section{API}
+
+@tt{download-artifact!} accepts an HTTPS URL and destination.
+@tt{receive-artifact!} accepts an input port and destination. Both require
+@tt{#:size}, @tt{#:sha256}, and @tt{#:maximum-bytes}. Optional keywords
+include @tt{#:validate}, @tt{#:on-progress}, @tt{#:stall-timeout-seconds},
+and @tt{#:total-timeout-seconds}. Both return the destination on success.
+The receive operation does not close the caller's input port.
+
+@tt{verify-artifact!} accepts a path, expected size and hexadecimal SHA-256,
+and optional @tt{#:validate}. The validation callback receives the file path;
+returning false or raising rejects the artifact. The callback must not modify
+the file. Download and receive publish only after verification.
 
 @section{Responsibility}
 
-The planned library accepts a selected artifact from its caller and delivers
-a local file after transfer and validation. The calling framework owns feed
-authentication and artifact selection. Products and platform adapters own
-installation, restart and recovery.
+The caller authenticates feed bytes and chooses artifacts. Products and
+platform adapters own installation, restart and recovery.

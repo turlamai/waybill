@@ -2,13 +2,17 @@
 
 [English](README.md) · **简体中文**
 
-Waybill 是用于下载和校验软件更新产物的 Racket 包骨架，计划首先接入 Rivet 和 Glaze。
+Waybill 是用于下载和校验软件更新产物的 Racket 库，计划首先接入 Rivet 和 Glaze。
 
 ## 状态
 
-包和参考手册可以从源码构建。更新产物 API 与实现待完成，包尚未发布。
+初版 API 已进入开发验收，尚未发布，也尚未接入 Rivet 或 Glaze。
 
 首轮实现范围和两个框架的接入方式见[架构说明](docs/architecture.md)。
+
+## API
+
+`download-artifact!` 通过 HTTPS 获取制品；`receive-artifact!` 接收调用者提供的输入端口；`verify-artifact!` 校验现有文件。调用者负责认证元数据，提供大小、SHA-256 和可选签名验证回调。回调返回 `#f` 或抛出异常时拒绝制品。通过全部验证后才替换目标文件。安装、重启及恢复不属于 Waybill。
 
 ## 从源码开发
 
@@ -20,7 +24,7 @@ raco test -p waybill
 raco setup --doc-index --check-pkg-deps --pkgs waybill
 ```
 
-冒烟测试加载空的 `waybill` 集合。CI 使用 Racket 9.0 和 9.3，在 Linux、macOS 和 Windows 上验证骨架。反馈入口见[贡献指南](CONTRIBUTING.md)和[安全政策](SECURITY.md)。
+CI 使用 Racket 9.0 和 9.3，在 Linux、macOS 和 Windows 上验证制品传输。反馈入口见[贡献指南](CONTRIBUTING.md)和[安全政策](SECURITY.md)。
 
 ## 许可证
 
