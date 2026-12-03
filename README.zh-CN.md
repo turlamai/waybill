@@ -1,5 +1,7 @@
 # Waybill
 
+拟发布的 0.1 基线：支持 DEB、RPM、AppImage、Flatpak、Snap、MSI、NSIS、DMG 和组件 PKG 构建，以及 GPG 签名、macOS DMG 签名与公证、更新选择和安全下载。Rivet、Glaze 正在集成。原生打包工具需单独安装；库测试通过不等同于全部安装及签名流程已验收。独立命令行使用 `raco waybill --help`，其余构建接口位于 `waybill/packaging/`。
+
 [English](README.md) · **简体中文**
 
 Waybill 是用于下载和校验软件更新产物的 Racket 库，计划首先接入 Rivet 和 Glaze。
