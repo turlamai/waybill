@@ -10,6 +10,7 @@
                     #:hdiutil [hdiutil (find-executable-path "hdiutil")]
                     #:strategy [strategy 'srcfolder]
                     #:du [du (find-executable-path "du")]
+                    #:sleep [pause sleep]
                     #:run [run system*])
   (unless (memq strategy '(srcfolder sized))
     (raise-argument-error 'build-dmg! "(or/c 'srcfolder 'sized)" strategy))
@@ -51,7 +52,7 @@
                       (path->string output))
            (error 'build-dmg! "hdiutil create failed"))]
         [(sized)
-         (build-sized-image! root scratch output volume-name ditto hdiutil du run)])
+         (build-sized-image! root scratch output volume-name ditto hdiutil du run pause)])
       (unless (and (file-exists? output) (not (link-exists? output))
                    (positive? (file-size output)))
         (error 'build-dmg! "hdiutil did not produce a nonempty DMG"))
@@ -66,7 +67,7 @@
 ;; Explicit sizing avoids hdiutil's srcfolder estimator following the
 ;; Applications symlink. Mount at our own private path, never parse localized
 ;; attach output or assume that a volume name is unique.
-(define (build-sized-image! root scratch output volume-name ditto hdiutil du run)
+(define (build-sized-image! root scratch output volume-name ditto hdiutil du run pause)
   (define size-text
     (with-output-to-string
       (lambda ()
@@ -101,8 +102,11 @@
     (lambda ()
       (parameterize-break #f
         (when attached?
-          (unless (or (run hdiutil "detach" (path->string mount))
-                      (run hdiutil "detach" "-force" (path->string mount)))
+          (unless (let retry ([remaining 5])
+                    (cond
+                      [(run hdiutil "detach" (path->string mount)) #t]
+                      [(= remaining 1) #f]
+                      [else (pause 1) (retry (sub1 remaining))]))
             (error 'build-dmg! "could not detach image; preserved private staging at ~a" scratch))
           (set! attached? #f)
           (delete-file marker)))))

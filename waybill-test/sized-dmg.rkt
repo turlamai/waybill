@@ -30,14 +30,19 @@
                   (display-to-file "rw" (car (reverse args))) #t]
                  [(equal? command "attach")
                   (check-not-false (member "-mountpoint" args)) #t]
-                 [(equal? command "detach") (not (eq? mode 'detach-fail))]
+                 [(equal? command "detach")
+                  (check-equal? (length args) 2)
+                  (case mode
+                    [(detach-fail) #f]
+                    [(detach-retry) (>= (length (filter (lambda (x) (equal? x "detach")) calls)) 3)]
+                    [else #t])]
                  [(equal? command "convert")
                   (display-to-file "new" (car (reverse args))) #t]
                  [else #f])])))
         (define (build mode)
           (set! calls '())
           (build-dmg! app dest #:volume-name "Demo" #:strategy 'sized
-                      #:ditto 'ditto #:hdiutil 'hdiutil #:du 'du #:run (runner mode)))
+                      #:ditto 'ditto #:hdiutil 'hdiutil #:du 'du #:sleep void #:run (runner mode)))
         (check-exn #rx"copying" (lambda () (build 'copy-fail)))
         (check-equal? calls '("create" "attach" "detach"))
         (check-equal? (file->string dest) "old")
@@ -45,8 +50,10 @@
         (check-equal? (build 'ok) dest)
         (check-equal? calls '("create" "attach" "detach" "convert"))
         (check-equal? (file->string dest) "new")
+        (check-equal? (build 'detach-retry) dest)
+        (check-equal? calls '("create" "attach" "detach" "detach" "detach" "convert"))
         (check-exn #rx"could not detach" (lambda () (build 'detach-fail)))
-        (check-equal? calls '("create" "attach" "detach" "detach"))
+        (check-equal? calls '("create" "attach" "detach" "detach" "detach" "detach" "detach"))
         (check-equal? (file->string dest) "new")
         (check-equal? (length (directory-list tmp)) 3))
       (lambda () (delete-directory/files tmp)))))
