@@ -2,11 +2,11 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-Waybill is a Racket library for downloading and validating software update artifacts. Rivet and Glaze are its intended first consumers.
+Waybill is a framework-neutral Racket library and CLI for packaging, signing and distributing software artifacts. Rivet and Glaze are its first integration targets.
 
 ## Status
 
-The initial API is under development and validation. The package is published in the [Racket package catalog](https://pkgs.racket-lang.org/), and neither framework has migrated yet.
+The proposed 0.1 baseline includes nine native package builders, GPG and macOS signing orchestration, update selection and bounded HTTPS artifact transfer. Rivet and Glaze integrations are in progress. Native tools must be installed separately; automated library tests do not imply certification of all installer or signing workflows.
 
 See the [architecture](docs/architecture.md) for the first implementation scope and how the two frameworks will integrate.
 
@@ -17,6 +17,12 @@ Install from the catalog:
 ```sh
 raco pkg install waybill
 ```
+
+## Packaging and CLI
+
+Native builders operate on caller-prepared payloads or manifests: DEB, RPM, AppImage, Flatpak, Snap, MSI, NSIS, DMG and component PKG. Frameworks retain runtime staging and application metadata; native package managers retain managed update ownership.
+
+`raco waybill --help` lists the standalone verification, download and DEB commands. Other builders are available as library APIs under `waybill/packaging/`.
 
 ## API
 
