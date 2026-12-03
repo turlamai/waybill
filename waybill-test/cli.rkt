@@ -1,0 +1,20 @@
+#lang racket/base
+(module+ test
+  (require rackunit racket/file waybill-cli/commands)
+  (define path (make-temporary-file "waybill-cli-test-~a"))
+  (dynamic-wind
+    void
+    (lambda ()
+      (display-to-file "abc" path #:exists 'replace)
+      (define digest "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+      (define out (open-output-string))
+      (parameterize ([current-output-port out])
+        (run-cli (vector "--help"))
+        (run-cli (vector "verify" (path->string path) "3" digest)))
+      (check-regexp-match #rx"Usage: raco waybill" (get-output-string out))
+      (check-regexp-match #rx"Artifact verified" (get-output-string out))
+      (check-exn #rx"SHA-256" (lambda () (run-cli (vector "verify" (path->string path) "3" (make-string 64 #\0)))))
+      (for ([bad '("-1" "1/2" "#x3" "3.0")])
+        (check-exn #rx"size must" (lambda () (run-cli (vector "verify" (path->string path) bad digest)))))
+      (check-exn #rx"invalid arguments" (lambda () (run-cli (vector "unknown")))))
+    (lambda () (delete-file path))))

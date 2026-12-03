@@ -8,3 +8,6 @@
 (define license 'MIT)
 (define deps '(["base" #:version "9.0"] "net-lib" ["keel" #:version "0.4"]))
 (define build-deps '("scribble-lib" "racket-doc" "rackunit-lib"))
+
+;; The raco entry point executes on require; test the dispatcher separately.
+(define test-omit-paths '("waybill-cli/main.rkt"))
