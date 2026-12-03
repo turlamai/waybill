@@ -1,0 +1,33 @@
+#lang racket/base
+(module+ test
+  (require rackunit racket/file racket/path racket/system waybill/packaging/nsis)
+  (define tmp (make-temporary-file "waybill-nsis-test-~a" 'directory))
+  (dynamic-wind
+    void
+    (lambda ()
+      (define script (build-path tmp "fixture.nsi"))
+      (define dest (build-path tmp "setup.exe"))
+      (display-to-file "Name Fixture\nOutFile \"${WAYBILL_OUTPUT}\"\nSection\nSectionEnd\n" script)
+      (display-to-file "old" dest)
+      (define (runner mode)
+        (lambda (tool flag input)
+          (check-equal? tool 'mock)
+          (check-equal? input (path->string script))
+          (check-equal? (simplify-path (current-directory)) (simplify-path (path-only script)))
+          (check-regexp-match #rx"^[-/]DWAYBILL_OUTPUT=" flag)
+          (unless (eq? mode 'missing)
+            (display-to-file "new" (substring flag (string-length "-DWAYBILL_OUTPUT="))))
+          (not (eq? mode 'fail))))
+      (for ([mode '(fail missing)])
+        (check-exn exn:fail? (lambda () (build-nsis! script dest #:makensis 'mock #:run (runner mode))))
+        (check-equal? (file->string dest) "old")
+        (check-equal? (length (directory-list tmp)) 2))
+      (check-equal? (build-nsis! script dest #:makensis 'mock #:run (runner 'ok)) dest)
+      (check-equal? (file->string dest) "new")
+      (check-equal? (length (directory-list tmp)) 2)
+      (define native (find-executable-path "makensis"))
+      (when native
+        (check-equal? (build-nsis! script dest #:makensis native) dest)
+        (check-true (> (file-size dest) 2))
+        (check-equal? (subbytes (file->bytes dest) 0 2) #"MZ")))
+    (lambda () (delete-directory/files tmp))))
