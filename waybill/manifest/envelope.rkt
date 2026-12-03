@@ -1,5 +1,5 @@
 #lang racket/base
-(require json net/base64 racket/list)
+(require json net/base64 racket/list racket/port)
 (provide write-signed-envelope verify-signed-envelope)
 
 (define (encode value)
@@ -35,11 +35,20 @@
 
 ;; Caller provides an explicitly trusted key lookup and Ed25519 verifier.
 ;; Payload parsing is intentionally inaccessible until verification succeeds.
-(define (verify-signed-envelope input resolve-key verify parse)
-  (define wrapper (read-json input))
+(define (verify-signed-envelope input resolve-key verify parse
+                                #:maximum-bytes [maximum-bytes (* 4 1024 1024)])
+  (unless (exact-positive-integer? maximum-bytes)
+    (raise-argument-error 'verify-signed-envelope "exact-positive-integer?" maximum-bytes))
+  ;; Read at most one byte beyond the configured limit before parsing JSON.
+  ;; The caller retains ownership of the original input port.
+  (define raw (read-bytes (add1 maximum-bytes) input))
+  (when (and (bytes? raw) (> (bytes-length raw) maximum-bytes))
+    (error 'verify-signed-envelope "manifest exceeds configured byte limit"))
+  (define bounded (open-input-bytes (if (eof-object? raw) #"" raw)))
+  (define wrapper (read-json bounded))
   (unless (and (exact-fields? wrapper '(schema payload signature))
                (equal? (hash-ref wrapper 'schema) 1)
-               (eof-object? (read-json input)))
+               (eof-object? (read-json bounded)))
     (error 'verify-signed-envelope "invalid signed manifest wrapper"))
   (define signature (hash-ref wrapper 'signature))
   (unless (and (exact-fields? signature '(algorithm key_id value))
