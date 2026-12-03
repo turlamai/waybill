@@ -6,7 +6,7 @@
 (define pkg-desc "Shared update artifact download and verification for Racket applications")
 (define pkg-authors '(turlamai))
 (define license 'MIT)
-(define deps '(["base" #:version "9.0"] "net-lib" ["keel" #:version "0.4"]))
+(define deps '(["base" #:version "9.0"] "net-lib" ["keel" #:version "0.4"] ["ed25519" #:version "0.1"]))
 (define build-deps '("scribble-lib" "racket-doc" "rackunit-lib"))
 
 ;; The raco entry point executes on require; test the dispatcher separately.
