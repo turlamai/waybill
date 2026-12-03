@@ -6,7 +6,7 @@ Waybill is a framework-neutral Racket library and CLI for packaging, signing and
 
 ## Status
 
-The proposed 0.1 baseline includes nine native package builders, GPG and macOS signing orchestration, update selection and bounded HTTPS artifact transfer. Rivet and Glaze integrations are in progress. Native tools must be installed separately; automated library tests do not imply certification of all installer or signing workflows.
+The 0.1 source baseline includes nine native package builders, GPG, Windows Authenticode and macOS signing orchestration, Ed25519 release-envelope verification, update selection, bounded HTTPS artifact transfer and recoverable single-file installation. Rivet and Glaze integrations are in progress. Native tools must be installed separately; automated library tests do not imply certification of all installer or signing workflows.
 
 See the [architecture](docs/architecture.md) for the first implementation scope and how the two frameworks will integrate.
 
@@ -22,11 +22,11 @@ raco pkg install waybill
 
 Native builders operate on caller-prepared payloads or manifests: DEB, RPM, AppImage, Flatpak, Snap, MSI, NSIS, DMG and component PKG. Frameworks retain runtime staging and application metadata; native package managers retain managed update ownership.
 
-`raco waybill --help` lists the standalone verification, download and DEB commands. Other builders are available as library APIs under `waybill/packaging/`.
+`raco waybill --help` lists verification, download and all nine native package construction commands. The corresponding library APIs live under `waybill/packaging/`.
 
 ## API
 
-`download-artifact!` fetches an artifact over HTTPS; `receive-artifact!` consumes a caller-owned input port; `verify-artifact!` checks an existing file. Callers authenticate metadata and supply the size, SHA-256 and optional signature validation callback. Returning `#f` or raising rejects the artifact. The destination is replaced only after validation. Installation, restart and recovery remain outside Waybill.
+`download-artifact!` fetches an artifact over HTTPS; `receive-artifact!` consumes a caller-owned input port; `verify-artifact!` checks an existing file. Callers authenticate metadata (using `waybill/manifest/ed25519` where compatible) and supply the size, SHA-256 and optional signature validation callback. Returning `#f` or raising rejects the artifact. The destination is replaced only after validation. The `waybill/install/transaction` module provides recoverable single-file replacement; application-directory replacement and restart remain caller responsibilities.
 
 ## Develop from source
 
