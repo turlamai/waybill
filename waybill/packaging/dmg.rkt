@@ -1,5 +1,5 @@
 #lang racket/base
-(require racket/file racket/path racket/system racket/string)
+(require racket/file racket/path racket/system racket/string racket/port)
 (provide build-dmg!)
 
 ;; The caller supplies a prepared application bundle and its volume name.
@@ -8,7 +8,13 @@
                     #:volume-name volume-name
                     #:ditto [ditto (find-executable-path "ditto")]
                     #:hdiutil [hdiutil (find-executable-path "hdiutil")]
+                    #:strategy [strategy 'srcfolder]
+                    #:du [du (find-executable-path "du")]
                     #:run [run system*])
+  (unless (memq strategy '(srcfolder sized))
+    (raise-argument-error 'build-dmg! "(or/c 'srcfolder 'sized)" strategy))
+  (when (and (eq? strategy 'sized) (not du))
+    (error 'build-dmg! "du is required for explicitly sized images"))
   (define source (simplify-path (path->complete-path app)))
   (define target (simplify-path (path->complete-path destination)))
   (define name (file-name-from-path source))
@@ -38,10 +44,14 @@
         (error 'build-dmg! "ditto failed to stage application bundle"))
       (make-file-or-directory-link "/Applications" (build-path root "Applications"))
       (define output (build-path scratch "package.dmg"))
-      (unless (run hdiutil "create" "-fs" "HFS+" "-format" "UDZO"
-                   "-volname" volume-name "-srcfolder" (path->string root)
-                   (path->string output))
-        (error 'build-dmg! "hdiutil create failed"))
+      (case strategy
+        [(srcfolder)
+         (unless (run hdiutil "create" "-fs" "HFS+" "-format" "UDZO"
+                      "-volname" volume-name "-srcfolder" (path->string root)
+                      (path->string output))
+           (error 'build-dmg! "hdiutil create failed"))]
+        [(sized)
+         (build-sized-image! root scratch output volume-name ditto hdiutil du run)])
       (unless (and (file-exists? output) (not (link-exists? output))
                    (positive? (file-size output)))
         (error 'build-dmg! "hdiutil did not produce a nonempty DMG"))
@@ -49,5 +59,53 @@
       destination)
     (lambda ()
       (parameterize-break #f
-        (when (and scratch (directory-exists? scratch))
+        (when (and scratch (directory-exists? scratch)
+                   (not (file-exists? (build-path scratch "mount-pending"))))
           (delete-directory/files scratch))))))
+
+;; Explicit sizing avoids hdiutil's srcfolder estimator following the
+;; Applications symlink. Mount at our own private path, never parse localized
+;; attach output or assume that a volume name is unique.
+(define (build-sized-image! root scratch output volume-name ditto hdiutil du run)
+  (define size-text
+    (with-output-to-string
+      (lambda ()
+        (unless (run du "-sk" (path->string root))
+          (error 'build-dmg! "du failed")))))
+  (define match (regexp-match #px"^([0-9]+)[ \t]" size-text))
+  (unless match (error 'build-dmg! "invalid du output"))
+  (define kb (string->number (cadr match)))
+  (define mb (+ (quotient (+ kb 1023) 1024) (quotient kb 10240) 64))
+  (define rw (build-path scratch "writable.dmg"))
+  (define mount (build-path scratch "mount"))
+  (make-directory mount)
+  (unless (run hdiutil "create" "-fs" "HFS+" "-format" "UDRW"
+               "-volname" volume-name "-size" (format "~am" mb) (path->string rw))
+    (error 'build-dmg! "hdiutil writable image creation failed"))
+  ;; If attach is interrupted, still attempt detach. Never recursively delete
+  ;; a mount point after a failed detach: the caller's cleanup must not walk
+  ;; a live filesystem. The mount itself is inside a private directory.
+  (define attached? #f)
+  (define marker (build-path scratch "mount-pending"))
+  (dynamic-wind
+    void
+    (lambda ()
+      (parameterize-break #f
+        (display-to-file "attach pending" marker)
+        (unless (run hdiutil "attach" (path->string rw) "-nobrowse"
+                     "-noautoopen" "-readwrite" "-mountpoint" (path->string mount))
+          (error 'build-dmg! "hdiutil attach failed"))
+        (set! attached? #t))
+      (unless (run ditto (path->string root) (path->string mount))
+        (error 'build-dmg! "ditto failed copying mounted image")))
+    (lambda ()
+      (parameterize-break #f
+        (when attached?
+          (unless (or (run hdiutil "detach" (path->string mount))
+                      (run hdiutil "detach" "-force" (path->string mount)))
+            (error 'build-dmg! "could not detach image; preserved private staging at ~a" scratch))
+          (set! attached? #f)
+          (delete-file marker)))))
+  (unless (run hdiutil "convert" (path->string rw) "-format" "UDZO"
+               "-o" (path->string output))
+    (error 'build-dmg! "hdiutil convert failed")))
