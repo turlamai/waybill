@@ -1,0 +1,50 @@
+#lang racket/base
+(module+ test
+  (require rackunit racket/file racket/path racket/string
+           waybill/packaging/snap waybill/packaging/pkg)
+  (define tmp (make-temporary-file "waybill-native-~a" 'directory))
+  (dynamic-wind
+    void
+    (lambda ()
+      (define root (build-path tmp "root"))
+      (make-directory* (build-path root "meta"))
+      (display-to-file "name: example\nversion: '1.0'\n" (build-path root "meta" "snap.yaml"))
+      (define snap-out (build-path tmp "app.snap"))
+      (define pkg-out (build-path tmp "app.pkg"))
+      (define (fake-run success?)
+        (lambda (tool . args)
+          (define output
+            (case tool
+              [(snap)
+               (check-equal? (car args) "pack")
+               (define flag (last-arg args))
+               (check-true (string-prefix? flag "--filename="))
+               (substring flag 11)]
+              [(pkg)
+               (check-equal? (car args) "--root")
+               (check-not-false (member "com.example.app" args))
+               (last-arg args)]))
+          (display-to-file "new package" output #:exists 'replace)
+          success?))
+      (define (last-arg args) (car (reverse args)))
+      (for ([out (list snap-out pkg-out)])
+        (display-to-file "old package" out))
+      (define (snap-build run)
+        (build-snap! root snap-out #:snap 'snap #:run run))
+      (define (pkg-build run)
+        (build-pkg! root pkg-out #:identifier "com.example.app"
+                    #:version "1.0.0" #:pkgbuild 'pkg #:run run))
+      (for ([build (list snap-build pkg-build)] [out (list snap-out pkg-out)])
+        (check-exn #rx"failed" (lambda () (build (fake-run #f))))
+        (check-equal? (file->string out) "old package")
+        (check-equal? (length (directory-list tmp)) 3)
+        (check-equal? (build (fake-run #t)) out)
+        (check-equal? (file->string out) "new package")
+        (check-equal? (length (directory-list tmp)) 3))
+      (check-exn #rx"outside" (lambda ()
+                               (build-snap! root (build-path root "bad.snap") #:snap 'snap)))
+      (check-exn exn:fail:contract? (lambda ()
+                    (build-pkg! root pkg-out #:identifier "bad" #:version "1.0" #:pkgbuild 'pkg)))
+      (check-exn exn:fail:contract? (lambda ()
+                    (build-pkg! root pkg-out #:identifier "com.example.app" #:version "beta" #:pkgbuild 'pkg))))
+    (lambda () (delete-directory/files tmp))))
