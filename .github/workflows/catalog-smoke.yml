@@ -1,0 +1,43 @@
+name: Catalog consumer smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  catalog:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: Bogdanp/setup-racket@2466913449df77df2bad149d1f2fc4e1ea4795dd # v1.15
+        with:
+          architecture: x64
+          distribution: full
+          variant: CS
+          version: "9.3"
+      - name: Install from public catalog (no checkout or source pin)
+        run: raco pkg install --auto --no-docs --catalog https://pkgs.racket-lang.org waybill
+      - name: Check consumer API
+        run: >-
+          racket -e '(require (only-in waybill verify-artifact! download-artifact!)
+          (only-in waybill/packaging/identity rivet-legacy-upgrade-code glaze-legacy-upgrade-code)
+          (only-in waybill/packaging/archive build-archive!)
+          (only-in waybill/packaging/dmg build-dmg!)
+          (only-in waybill/packaging/flatpak build-flatpak!)
+          (only-in waybill/packaging/deb build-deb!)
+          (only-in waybill/packaging/rpm build-rpm!)
+          (only-in waybill/packaging/appimage build-appimage!)
+          (only-in waybill/packaging/msi build-msi!)
+          (only-in waybill/packaging/nsis build-nsis!)
+          (only-in waybill/manifest/envelope write-signed-envelope verify-signed-envelope)
+          (only-in waybill/install/transaction install-file! recover-file-install!))'
+      - name: Check installed CLI
+        run: raco waybill --help
+      - name: Test published package
+        run: raco test -p waybill

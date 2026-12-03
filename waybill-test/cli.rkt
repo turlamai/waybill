@@ -13,7 +13,7 @@
         (run-cli (vector "verify" (path->string path) "3" digest)))
       (check-regexp-match #rx"Usage: raco waybill" (get-output-string out))
       (check-regexp-match #rx"Artifact verified" (get-output-string out))
-      (for ([target '("deb" "rpm" "appimage" "flatpak" "snap" "msi" "nsis" "dmg" "pkg" "archive")])
+      (for ([target '("deb" "rpm" "appimage" "flatpak" "snap" "msi" "nsis" "dmg" "pkg" "archive" "msix" "msix-bundle")])
         (check-regexp-match (regexp (string-append "build-" target)) (get-output-string out))
         (check-exn #rx"invalid arguments" (lambda () (run-cli (vector (string-append "build-" target))))))
       (check-exn #rx"unsupported archive format"
