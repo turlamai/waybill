@@ -2,15 +2,16 @@
 
 ## Unreleased
 
-## 0.1 (proposed)
+## 0.1
 
 - Add native package builders for DEB, RPM, AppImage, Flatpak, Snap, MSI, NSIS, DMG and component PKG.
-- Add GPG detached signing and macOS DMG signing/notarization orchestration.
+- Add GPG detached signing, Windows Authenticode signing and macOS DMG signing/notarization orchestration.
 - Add update channel and release/artifact eligibility selection.
-- Add independent `raco waybill` commands for verification, bounded HTTPS download and DEB construction.
+- Add independent `raco waybill` commands for verification, bounded HTTPS download and all nine native package construction targets.
 - Add shared Linux metadata and installer license helpers.
 - Retain caller-owned runtime staging, trust policy and package-manager update ownership.
-- Other package formats, signed feed integration and installation transactions remain separate workstreams.
+- Add Ed25519 release-manifest envelope verification and recoverable single-file installation transactions.
+- Application-directory transactions, additional package formats and framework protocol integration remain separate workstreams.
 
 - Initialize the Racket package layout, bilingual README, Scribble manual,
   and cross-platform CI.
