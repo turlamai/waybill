@@ -72,7 +72,7 @@
       (lambda ()
         (unless (run du "-sk" (path->string root))
           (error 'build-dmg! "du failed")))))
-  (define match (regexp-match #px"^([0-9]+)[ \\t]" size-text))
+  (define match (regexp-match #px"^([0-9]+)[ \t]" size-text))
   (unless match (error 'build-dmg! "invalid du output"))
   (define kb (string->number (cadr match)))
   (define mb (+ (quotient (+ kb 1023) 1024) (quotient kb 10240) 64))
