@@ -39,3 +39,19 @@ Stable accepts releases, beta also accepts beta prerelease identifiers,
 and dev accepts all valid versions. Build metadata does not affect channel
 eligibility. The caller still chooses the desired channel and authenticates
 feed metadata before using the policy. SemVer validation remains in Keel.
+
+@section{Single-file removal}
+
+@tt{waybill/install/transaction} provides @tt{uninstall-file!} for a
+caller-owned unmanaged regular file. The caller must stop the application
+and control the parent directory. The optional @tt{#:check} callback
+receives the installed path and must return true to authorize removal;
+it must not modify the file. The operation returns the symbol
+@tt{removed} on success or @tt{absent} if there was no file.
+An unfinished transaction must be recovered before removal or installation.
+@tt{recover-file-install!} rolls back an uncommitted removal and returns
+@tt{rolled-back}, or completes a committed removal and returns @tt{removed}.
+Recovery handles process interruption, not power-loss durability.
+Native package managers retain responsibility for their own uninstall
+operations. Directory installations use a separate transaction API;
+do not switch transaction types on a destination with unfinished work.
