@@ -28,7 +28,12 @@
          #<<PS
 param([string]$Root)
 $ErrorActionPreference = 'Stop'
-Add-Type -TypeDefinition 'public class Fixture { public static void Main() {} }' -OutputAssembly (Join-Path $Root 'Fixture.exe') -OutputType ConsoleApplication -CompilerOptions '/platform:x64'
+$source = Join-Path (Split-Path $Root -Parent) 'Fixture.cs'
+Set-Content -LiteralPath $source -Value 'public class Fixture { public static void Main() {} }' -Encoding ASCII
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if (-not (Test-Path $csc)) { throw '64-bit .NET Framework C# compiler unavailable' }
+& $csc /nologo /target:exe /platform:x64 ("/out:" + (Join-Path $Root 'Fixture.exe')) $source
+if ($LASTEXITCODE -ne 0) { throw 'Fixture compilation failed' }
 Add-Type -AssemblyName System.Drawing
 foreach ($item in @(@('StoreLogo.png',50), @('Square44x44Logo.png',44), @('Square150x150Logo.png',150))) {
     $size = [int]$item[1]
