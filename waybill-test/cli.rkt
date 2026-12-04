@@ -13,9 +13,11 @@
         (run-cli (vector "verify" (path->string path) "3" digest)))
       (check-regexp-match #rx"Usage: raco waybill" (get-output-string out))
       (check-regexp-match #rx"Artifact verified" (get-output-string out))
-      (for ([target '("deb" "rpm" "appimage" "flatpak" "snap" "msi" "nsis" "dmg" "pkg" "archive" "msix" "msix-bundle")])
+      (for ([target '("deb" "rpm" "appimage" "flatpak" "snap" "msi" "nsis" "dmg" "pkg" "archive" "msix" "msix-bundle" "pacman")])
         (check-regexp-match (regexp (string-append "build-" target)) (get-output-string out))
         (check-exn #rx"invalid arguments" (lambda () (run-cli (vector (string-append "build-" target))))))
+      (check-exn #rx"trusted PKGBUILD"
+                 (lambda () (run-cli (vector "build-pacman" (path->string path) "out.pkg.tar.zst"))))
       (check-exn #rx"unsupported archive format"
                  (lambda () (run-cli (vector "build-archive" "root" "out" "rar" "contents"))))
       (check-exn #rx"unsupported archive layout"
