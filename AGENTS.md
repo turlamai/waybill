@@ -2,18 +2,18 @@
 
 ## Scope
 
-Waybill is a framework-neutral Racket library for fetching and validating
-update artifacts. Read [docs/architecture.md](docs/architecture.md) for
-the first implementation scope. Use `{skills_root}/tlai-product/SKILL.md`
+Waybill is standalone, GUI-neutral software distribution infrastructure
+for Racket. Read [docs/architecture.md](docs/architecture.md) for the
+accepted library and CLI scope and the boundary of the initial transfer slice. Use `{skills_root}/tlai-product/SKILL.md`
 for family workflow guidance and the [repository layout standard](https://github.com/turlamai/turlamai.github.io/blob/master/docs/REPOSITORY-LAYOUT-STANDARD.md)
 for package structure.
 
-Keep Rivet and Glaze out of the library's dependency graph. Feed parsing,
-original-byte signature verification and trust configuration belong to
-the calling framework or product. Preserve any artifact-signature policy
-through the caller's validation step before final file placement. Products
-and platform adapters own installer creation, installation, restart and
-recovery.
+Keep Rivet, Glaze, and GUI dependencies out of Waybill. Frameworks own
+application compilation, runtime staging, and UI. Products own release and
+rollout policy, update UX, trust configuration, credentials, and platform
+identity. The architecture defines which distribution primitives can move
+into Waybill. In the initial transfer API, callers authenticate metadata
+and supply their artifact-signature policy before final file placement.
 
 ## Validation and handoff
 
