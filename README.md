@@ -26,7 +26,7 @@ Native builders operate on caller-prepared payloads or manifests: DEB, RPM, AppI
 
 ## API
 
-`download-artifact!` fetches an artifact over HTTPS; `receive-artifact!` consumes a caller-owned input port; `verify-artifact!` checks an existing file. Callers authenticate metadata (using `waybill/manifest/ed25519` where compatible) and supply the size, SHA-256 and optional signature validation callback. Returning `#f` or raising rejects the artifact. The destination is replaced only after validation. The `waybill/install/transaction` module provides recoverable single-file replacement; application-directory replacement and restart remain caller responsibilities.
+`download-artifact!` fetches an artifact over HTTPS; `receive-artifact!` consumes a caller-owned input port; `verify-artifact!` checks an existing file. Callers authenticate metadata (using `waybill/manifest/ed25519` where compatible) and supply the size, SHA-256 and optional signature validation callback. Returning `#f` or raising rejects the artifact. The destination is replaced only after validation. For private HTTPS endpoints, pass `#:trusted-ca-file` to the library or append `--ca-file PEM_FILE` to `raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES`. The explicit PEM roots replace the default trust roots for that download; certificate and hostname verification remain mandatory. The `waybill/install/transaction` module provides recoverable single-file replacement; application-directory replacement and restart remain caller responsibilities.
 
 ## Develop from source
 
