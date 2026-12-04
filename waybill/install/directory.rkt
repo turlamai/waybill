@@ -82,11 +82,17 @@
   (unless (and (dir? input)
                (equal? (path-only input) (path-only target)))
     (error 'install-directory! "source must be a prepared sibling directory"))
-  (when (member input (list target staged backup pending journal))
-    (error 'install-directory! "source aliases transaction path"))
   (with-lock target
     (lambda ()
       (check-paths target staged backup pending journal)
+      ;; Different path spellings can refer to the same directory on
+      ;; case-insensitive filesystems. Reject aliases before moving anything.
+      (when (for/or ([p (in-list (list target staged backup pending journal))])
+              (or (equal? input p)
+                  (and (dir? p)
+                       (equal? (file-or-directory-identity input)
+                               (file-or-directory-identity p)))))
+        (error 'install-directory! "source aliases transaction path"))
       (when (ormap present? (list staged backup pending journal))
         (error 'install-directory! "unfinished transaction; recover first"))
       (unless (eq? #t (check input))

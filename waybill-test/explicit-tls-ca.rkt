@@ -1,7 +1,7 @@
 #lang racket/base
 (module+ test
   (require rackunit racket/file racket/path racket/system racket/tcp racket/port
-           openssl waybill)
+           openssl waybill waybill-cli/commands)
   (define cli (find-executable-path "openssl"))
   (when cli
     (define root (make-temporary-file "waybill-ca-~a" 'directory))
@@ -52,6 +52,19 @@
             (check-equal? (file->bytes dest) #"abc")
             (check-exn #rx"(?i:certificate|verify|hostname)" (lambda () (download "localhost" (p "other.pem"))))
             (check-exn #rx"(?i:certificate|verify|hostname)" (lambda () (download "127.0.0.1" (p "server.pem"))))
+            (check-equal? (file->bytes dest) #"abc")
+            (define (download-cli host ca)
+              (run-cli (vector "download" (format "https://~a:~a/artifact" host port)
+                               (path->string dest) "3"
+                               "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+                               "3" "--ca-file" (path->string ca))))
+            (display-to-file "previous" dest #:exists 'replace)
+            (check-exn #rx"(?i:certificate|verify|hostname)"
+                       (lambda () (download-cli "localhost" (p "other.pem"))))
+            (check-exn #rx"(?i:certificate|verify|hostname)"
+                       (lambda () (download-cli "127.0.0.1" (p "server.pem"))))
+            (check-equal? (file->bytes dest) #"previous")
+            (download-cli "localhost" (p "server.pem"))
             (check-equal? (file->bytes dest) #"abc"))
           (lambda () (kill-thread worker) (ssl-close listener))))
       (lambda () (delete-directory/files root)))))

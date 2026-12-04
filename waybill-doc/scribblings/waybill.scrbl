@@ -14,6 +14,13 @@ supplied by the caller. The initial API is unpublished and under validation.
 @tt{#:size}, @tt{#:sha256}, and @tt{#:maximum-bytes}. Optional keywords
 include @tt{#:validate}, @tt{#:on-progress}, @tt{#:progress-every}, @tt{#:stall-timeout-seconds},
 and @tt{#:total-timeout-seconds}. Both return the destination on success.
+For HTTPS downloads only, @tt{#:trusted-ca-file} accepts a PEM root
+certificate file in place of the default trust roots. Certificate and
+hostname verification remain mandatory and trust is scoped to one download.
+The standalone command @tt{raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES}
+also accepts trailing @tt{--ca-file PEM_FILE}. The digest and size still
+require independently authenticated metadata.
+
 The receive operation does not close the caller's input port.
 The progress interval is a positive byte count or false for the default
 (approximately one percent of the signed artifact size, at least one byte).

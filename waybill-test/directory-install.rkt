@@ -40,5 +40,57 @@
       (check-false (directory-exists? target))
       (populate source "fresh")
       (check-equal? (install-directory! source target) target)
-      (check-equal? (version target) "fresh"))
+      (check-equal? (version target) "fresh")
+      ;; Aliases of the installed directory must not be moved or consumed.
+      (check-exn #rx"aliases transaction path"
+                 (lambda () (install-directory! target target)))
+      (define alternate (build-path tmp "demo.app"))
+      (when (and (directory-exists? alternate)
+                 (equal? (file-or-directory-identity alternate)
+                         (file-or-directory-identity target)))
+        (check-exn #rx"aliases transaction path"
+                   (lambda () (install-directory! alternate target))))
+      (check-equal? (version target) "fresh")
+      (define staged (path-add-extension target #".waybill-dir-new" #"."))
+      (define journal (path-add-extension target #".waybill-dir-journal" #"."))
+      ;; Interrupted before marker publication: discard staged data only.
+      (populate staged "partial")
+      (display-to-file "rep" journal)
+      (check-exn #rx"aliases transaction path"
+                 (lambda () (install-directory! staged target)))
+      (check-equal? (recover-directory-install! target) 'clean)
+      (check-equal? (version target) "fresh")
+      (check-false (directory-exists? staged))
+      (check-false (file-exists? journal))
+      ;; Pending marker published, but the old directory not yet moved.
+      (populate staged "next")
+      (display-to-file "replace" pending)
+      (check-equal? (recover-directory-install! target) 'rolled-back)
+      (check-equal? (version target) "fresh")
+      (check-false (directory-exists? staged))
+      ;; Old directory moved, new one not yet installed.
+      (populate staged "next")
+      (display-to-file "replace" pending)
+      (rename-file-or-directory target backup)
+      (check-equal? (recover-directory-install! target) 'rolled-back)
+      (check-equal? (version target) "fresh")
+      (check-false (directory-exists? staged))
+      ;; Committed update with interrupted backup cleanup.
+      (populate backup "previous")
+      (check-equal? (recover-directory-install! target) 'clean)
+      (check-equal? (version target) "fresh")
+      (check-false (directory-exists? backup))
+      ;; Never discard the only surviving old installation.
+      (rename-file-or-directory target backup)
+      (check-exn #rx"backup exists without"
+                 (lambda () (recover-directory-install! target)))
+      (check-equal? (version backup) "fresh")
+      (rename-file-or-directory backup target)
+      ;; A fresh install interrupted after placement must be removed.
+      (delete-directory/files target)
+      (populate target "uncommitted")
+      (display-to-file "fresh" pending)
+      (check-equal? (recover-directory-install! target) 'rolled-back)
+      (check-false (directory-exists? target))
+      (check-equal? (recover-directory-install! target) 'clean))
     (lambda () (delete-directory/files tmp))))
