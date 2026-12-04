@@ -13,6 +13,17 @@
         (run-cli (vector "verify" (path->string path) "3" digest)))
       (check-regexp-match #rx"Usage: raco waybill" (get-output-string out))
       (check-regexp-match #rx"Artifact verified" (get-output-string out))
+      (check-regexp-match #rx"--ca-file PEM_FILE" (get-output-string out))
+      (check-exn #rx"size must"
+                 (lambda () (run-cli (vector "download" "https://localhost" (path->string path)
+                                             "-1" digest "3" "--ca-file" "unused.pem"))))
+      (for ([extra (in-list '(("--ca-file") ("--insecure") ("--ca-file" "a.pem" "extra")))])
+        (check-exn #rx"invalid arguments"
+                   (lambda () (run-cli (list->vector
+                                        (append (list "download" "https://localhost"
+                                                      (path->string path) "3" digest "3")
+                                                extra))))))
+      (check-equal? (file->bytes path) #"abc")
       (for ([target '("deb" "rpm" "appimage" "flatpak" "snap" "msi" "nsis" "dmg" "pkg" "archive" "msix" "msix-bundle" "pacman")])
         (check-regexp-match (regexp (string-append "build-" target)) (get-output-string out))
         (check-exn #rx"invalid arguments" (lambda () (run-cli (vector (string-append "build-" target))))))

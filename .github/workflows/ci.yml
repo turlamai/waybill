@@ -33,6 +33,13 @@ jobs:
           version: ${{ matrix.racket }}
       - name: Install package
         run: raco pkg install --auto --no-docs --name waybill --link "${{ github.workspace }}"
+      - name: Provision native RPM qualification tools
+        if: matrix.os == 'ubuntu-latest' && matrix.racket == '9.3'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm
+          command -v rpmbuild
+          command -v rpm
       - name: Test
         run: raco test -p waybill
       - name: Build documentation and check dependencies

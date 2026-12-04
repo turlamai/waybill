@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Expose per-download explicit HTTPS CA trust in the CLI with mandatory hostname verification and TLS regression tests.
+
 ## 0.1
 
 - Add native package builders for DEB, RPM, AppImage, Flatpak, Snap, MSI, NSIS, DMG and component PKG.
