@@ -128,13 +128,26 @@
 
 ;; Require HTTPS at every hop, including relative redirects. Use a verifying
 ;; TLS context rather than the http-client boolean SSL convenience mode.
-(define (call-with-https-response url-string consume [remaining 10])
+(define (make-download-context trusted-ca-file)
+  (cond
+    [trusted-ca-file
+     ;; Explicit trust is scoped to this download, never global. Do not
+     ;; disable certificate or hostname verification for private CAs.
+     (define context (ssl-make-client-context 'auto))
+     (ssl-load-verify-root-certificates! context trusted-ca-file)
+     (ssl-set-verify! context #t)
+     (ssl-set-verify-hostname! context #t)
+     (ssl-seal-context! context)
+     context]
+    [else (ssl-secure-client-context)]))
+
+(define (call-with-https-response url-string consume context [remaining 10])
   (define u (string->url url-string))
   (unless (and (equal? (url-scheme u) "https") (url-host u)
                (not (url-user u)))
     (error 'download-artifact! "artifact URL must use HTTPS without userinfo"))
   (define conn (http-conn-open (url-host u) #:port (or (url-port u) 443)
-                               #:ssl? (ssl-secure-client-context)))
+                               #:ssl? context))
   (define next
     (dynamic-wind
       void
@@ -165,14 +178,15 @@
               [else (error 'download-artifact! "unexpected HTTP status: ~a" code)]))
           (lambda () (close-input-port in))))
       (lambda () (http-conn-close! conn))))
-  (when next (call-with-https-response next consume (sub1 remaining))))
+  (when next (call-with-https-response next consume context (sub1 remaining))))
 
 (define (download-artifact! url destination
                             #:size size #:sha256 digest #:maximum-bytes maximum
                             #:validate [validate void] #:on-progress [progress void]
                             #:progress-every [progress-every #f]
                             #:stall-timeout-seconds [stall 60]
-                            #:total-timeout-seconds [total 1800])
+                            #:total-timeout-seconds [total 1800]
+                            #:trusted-ca-file [trusted-ca-file #f])
   (unless (or (not total) (and (real? total) (positive? total) (< total +inf.0)))
     (raise-argument-error 'download-artifact! "(or/c #f finite-positive-real?)" total))
   (unless (or (not progress-every) (exact-positive-integer? progress-every))
@@ -180,6 +194,11 @@
   (unless (and (exact-nonnegative-integer? size)
                (exact-nonnegative-integer? maximum) (<= size maximum))
     (error 'download-artifact! "artifact size exceeds configured limit or is invalid"))
+  (unless (and (string? digest) (regexp-match? #px"^[0-9a-fA-F]{64}$" digest))
+    (raise-argument-error 'download-artifact! "64-digit SHA-256 hex string" digest))
+  (unless (or (not trusted-ca-file) (path-string? trusted-ca-file))
+    (raise-argument-error 'download-artifact! "(or/c #f path-string?)" trusted-ca-file))
+  (define context (make-download-context trusted-ca-file))
   ;; The caller owns staging and final placement. The network worker may
   ;; be terminated by its custodian, but cannot publish the destination.
   (define target (path->complete-path destination))
@@ -204,7 +223,8 @@
                 (receive-artifact! in staged #:size size #:sha256 digest
                                    #:maximum-bytes maximum #:validate validate
                                    #:on-progress progress #:progress-every progress-every #:stall-timeout-seconds stall
-                                   #:total-timeout-seconds total)))
+                                   #:total-timeout-seconds total))
+              context)
              (async-channel-put result (cons 'ok staged))))))
       (define outcome (sync/timeout/enable-break total result))
       (unless outcome (error 'download-artifact! "download deadline exceeded"))
