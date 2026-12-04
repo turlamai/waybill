@@ -1,0 +1,51 @@
+name: Windows native package qualification
+
+on:
+  pull_request:
+    paths: ['waybill/packaging/nsis.rkt', 'waybill-cli/**', 'waybill-test/native-nsis-release-parity.rkt', '.github/workflows/windows-native.yml', 'info.rkt']
+  push:
+    branches: [main]
+    paths: ['waybill/packaging/nsis.rkt', 'waybill-cli/**', 'waybill-test/native-nsis-release-parity.rkt', '.github/workflows/windows-native.yml', 'info.rkt']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-native-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  nsis:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: Bogdanp/setup-racket@2466913449df77df2bad149d1f2fc4e1ea4795dd
+        with:
+          architecture: x64
+          distribution: full
+          variant: CS
+          version: "9.3"
+      - name: Provision native NSIS and extraction tools
+        shell: pwsh
+        run: |
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS'
+          $sevenZip = Join-Path $env:ProgramFiles '7-Zip'
+          if (-not (Test-Path (Join-Path $nsis 'makensis.exe'))) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'NSIS provisioning failed' }
+          }
+          if (-not (Test-Path (Join-Path $sevenZip '7z.exe'))) {
+            choco install 7zip -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw '7-Zip provisioning failed' }
+          }
+          foreach ($dir in @($nsis, $sevenZip)) {
+            if (Test-Path $dir) { Add-Content $env:GITHUB_PATH $dir }
+          }
+      - name: Install library
+        run: raco pkg install --auto --no-docs --name waybill --link "${{ github.workspace }}"
+      - name: Qualify actual installer artifacts
+        env:
+          WAYBILL_REQUIRE_NATIVE_NSIS: "1"
+        run: raco test waybill-test/native-nsis-release-parity.rkt
