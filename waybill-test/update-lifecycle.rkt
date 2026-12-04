@@ -1,0 +1,97 @@
+#lang racket/base
+(module+ test
+  (require rackunit racket/file
+           waybill/install/update
+           waybill/install/transaction waybill/install/directory)
+  (define root (make-temporary-file "waybill-update-~a" 'directory))
+  (dynamic-wind
+    void
+    (lambda ()
+      (define src (build-path root "candidate"))
+      (define dst (build-path root "app"))
+      (define events '())
+      (define (record! phase result)
+        (set! events (append events (list phase)))
+        result)
+      (define (phase? expected)
+        (lambda (e)
+          (and (exn:fail:update? e)
+               (eq? expected (exn:fail:update-phase e)))))
+      (define (update #:stop [stop-result #t]
+                      #:check [check-result #t]
+                      #:health [health-result #t]
+                      #:restart [restart-result #t])
+        (set! events '())
+        (apply-file-update!
+         src dst
+         #:stop (lambda (p) (check-equal? p dst) (record! 'stop stop-result))
+         #:check (lambda (p) (check-equal? (file->string p) "new")
+                   (record! 'check check-result))
+         #:health-check (lambda (p) (check-equal? (file->string p) "new")
+                          (record! 'health health-result))
+         #:restart (lambda (p) (check-equal? (file->string p) "new")
+                     (record! 'restart restart-result))))
+      (display-to-file "new" src)
+      (display-to-file "old" dst)
+      (check-exn (phase? 'stop) (lambda () (update #:stop #f)))
+      (check-equal? events '(stop))
+      (check-equal? (file->string dst) "old")
+      (check-exn (phase? 'install) (lambda () (update #:check #f)))
+      (check-equal? events '(stop check))
+      (check-equal? (file->string dst) "old")
+      (check-exn (phase? 'install) (lambda () (update #:health #f)))
+      (check-equal? events '(stop check health))
+      (check-equal? (file->string dst) "old")
+      (check-exn (phase? 'restart) (lambda () (update #:restart #f)))
+      (check-equal? events '(stop check health restart))
+      (check-equal? (file->string dst) "new")
+      (check-equal? (recover-file-install! dst) 'clean)
+      (check-equal? (update) dst)
+      (check-equal? events '(stop check health restart))
+      (check-exn
+       (lambda (e)
+         (and ((phase? 'restart) e)
+              (exn:fail? (exn:fail:update-cause e))))
+       (lambda ()
+         (apply-file-update! src dst
+           #:stop (lambda (_) #t)
+           #:check (lambda (_) #t)
+           #:health-check (lambda (_) #t)
+           #:restart (lambda (_) (error "launch failed")))))
+      (check-equal? (file->string dst) "new")
+      (define stopped? #f)
+      (check-exn exn:fail:contract?
+                 (lambda ()
+                   (apply-file-update! src dst
+                     #:stop (lambda (_) (set! stopped? #t) #t)
+                     #:check (lambda (_) #t)
+                     #:health-check (lambda (_) #t)
+                     #:restart 42)))
+      (check-false stopped?)
+      ;; Directory updates use the same lifecycle but preserve directory
+      ;; transaction semantics, including consumption of staged payloads.
+      (define dir-src (build-path root "prepared"))
+      (define dir-dst (build-path root "Demo.app"))
+      (define (populate p value)
+        (make-directory p)
+        (display-to-file value (build-path p "version")))
+      (define (version p) (file->string (build-path p "version")))
+      (populate dir-src "new")
+      (populate dir-dst "old")
+      (define (update-directory health)
+        (set! events '())
+        (apply-directory-update! dir-src dir-dst
+          #:stop (lambda (_) (record! 'stop #t))
+          #:check (lambda (p) (check-equal? (version p) "new") (record! 'check #t))
+          #:health-check (lambda (p) (check-equal? (version p) "new") (record! 'health health))
+          #:restart (lambda (p) (check-equal? (version p) "new") (record! 'restart #t))))
+      (check-exn (phase? 'install) (lambda () (update-directory #f)))
+      (check-equal? events '(stop check health))
+      (check-equal? (version dir-dst) "old")
+      (check-false (directory-exists? dir-src))
+      (populate dir-src "new")
+      (check-equal? (update-directory #t) dir-dst)
+      (check-equal? (version dir-dst) "new")
+      (check-equal? events '(stop check health restart))
+      (check-equal? (recover-directory-install! dir-dst) 'clean))
+    (lambda () (delete-directory/files root))))
