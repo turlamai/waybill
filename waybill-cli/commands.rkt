@@ -9,7 +9,9 @@
          waybill/packaging/msi
          waybill/packaging/nsis
          waybill/packaging/dmg
-         waybill/packaging/pkg)
+         waybill/packaging/pkg
+         waybill/packaging/archive
+         waybill/packaging/msix)
 (provide run-cli)
 
 (define (size-value value)
@@ -48,6 +50,24 @@
     [(list "build-nsis" script destination)
      (build-nsis! script destination)
      (displayln "NSIS installer built.")]
+    [(list "build-msix" root destination)
+     (build-msix! root destination)
+     (displayln "Unsigned MSIX package built.")]
+    [(list "build-msix-bundle" root destination)
+     (build-msix-bundle! root destination)
+     (displayln "Unsigned MSIX bundle built.")]
+    [(list "build-archive" root destination format layout)
+     (unless (member format '("zip" "tar.gz" "tar.xz" "tar.bz2"))
+       (error 'waybill "unsupported archive format"))
+     (unless (member layout '("directory" "contents"))
+       (error 'waybill "unsupported archive layout"))
+     (build-archive! root destination
+                     #:format (string->symbol format)
+                     #:layout (string->symbol layout))
+     (displayln "Archive built.")]
+    [(list "build-dmg" app destination volume-name "sized")
+     (build-dmg! app destination #:volume-name volume-name #:strategy 'sized)
+     (displayln "DMG image built.")]
     [(list "build-dmg" app destination volume-name)
      (build-dmg! app destination #:volume-name volume-name)
      (displayln "DMG image built.")]
@@ -65,7 +85,11 @@
      (displayln "       raco waybill build-snap ROOT DESTINATION")
      (displayln "       raco waybill build-msi WXS DESTINATION ARCH")
      (displayln "       raco waybill build-nsis SCRIPT DESTINATION")
-     (displayln "       raco waybill build-dmg APP DESTINATION VOLUME_NAME")
+     (displayln "       raco waybill build-dmg APP DESTINATION VOLUME_NAME [sized]")
+     (displayln "       raco waybill build-msix ROOT DESTINATION")
+     (displayln "       raco waybill build-msix-bundle PACKAGE_DIRECTORY DESTINATION")
+     (displayln "       raco waybill build-archive ROOT DESTINATION FORMAT LAYOUT")
+     (displayln "Archive formats: zip, tar.gz, tar.xz, tar.bz2; layouts: directory, contents.")
      (displayln "       raco waybill build-pkg ROOT DESTINATION IDENTIFIER VERSION INSTALL_LOCATION")
      (displayln "Supply size and digest from independently authenticated metadata.")
      (displayln "Native toolchains and trusted build inputs must be provisioned separately.")
