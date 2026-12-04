@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add recoverable single-file uninstallation with explicit commit state and shared installation locking.
+
 ## 0.1
 
 - Add native package builders for DEB, RPM, AppImage, Flatpak, Snap, MSI, NSIS, DMG and component PKG.

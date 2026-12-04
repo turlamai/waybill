@@ -26,6 +26,10 @@ raco pkg install waybill
 
 `download-artifact!` 通过 HTTPS 获取制品；`receive-artifact!` 接收调用者提供的输入端口；`verify-artifact!` 校验现有文件。调用者负责认证元数据，提供大小、SHA-256 和可选签名验证回调。回调返回 `#f` 或抛出异常时拒绝制品。通过全部验证后才替换目标文件。`waybill/manifest/ed25519` 提供签名发布清单验证；`waybill/install/transaction` 提供单文件安装与恢复。应用目录替换和进程重启仍由调用方负责。
 
+### 非包管理器管理的单文件安装与卸载
+
+`waybill/install/transaction` 提供 `install-file!`、`uninstall-file!` 和 `recover-file-install!`。调用方需先停止应用并保证父目录可信。卸载返回 `'removed` 或 `'absent`；恢复操作撤销未提交的卸载，或完成已提交的清理。原生包管理器负责其管理的软件卸载。事务支持进程中断恢复，不保证断电持久性。
+
 ## 从源码开发
 
 克隆本仓库，在仓库根目录运行以下命令：
