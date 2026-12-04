@@ -20,6 +20,13 @@
       (define (authorized? p) (equal? (version p) "old"))
       (define (uninstall) (uninstall-directory! dst #:check authorized?))
       (check-equal? (uninstall) 'absent)
+      ;; Resolve the filesystem root without assuming a drive or platform.
+      (define filesystem-root
+        (let loop ([p root])
+          (define-values (parent name directory?) (split-path p))
+          (if (path? parent) (loop parent) p)))
+      (check-exn #rx"non-root"
+                 (lambda () (uninstall-directory! filesystem-root #:check (lambda (_) #t))))
       (populate dst "old")
       (populate src "new")
       (check-exn exn:fail:contract? (lambda () (uninstall-directory! dst)))
@@ -68,7 +75,7 @@
       (check-equal? (version dst) "old")
       (delete-file pending)
       (delete-directory/files staged)
-      (check-equal? (uninstall) 'removed)
+      (check-equal? (uninstall-directory! (path->directory-path dst) #:check authorized?) 'removed)
       (check-equal? (uninstall) 'absent)
       (check-equal? (install-directory! src dst) dst)
       (check-equal? (version dst) "new")
