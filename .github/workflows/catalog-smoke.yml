@@ -2,9 +2,18 @@ name: Catalog consumer smoke
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/catalog-smoke.yml', 'info.rkt', 'waybill/**', 'waybill-cli/**']
+  schedule:
+    - cron: '43 4 * * *'
 
 permissions:
   contents: read
+
+concurrency:
+  group: catalog-consumer-smoke-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   catalog:
@@ -36,8 +45,17 @@ jobs:
           (only-in waybill/packaging/msi build-msi!)
           (only-in waybill/packaging/nsis build-nsis!)
           (only-in waybill/manifest/envelope write-signed-envelope verify-signed-envelope)
-          (only-in waybill/install/transaction install-file! recover-file-install!))'
+          (only-in waybill/install/transaction install-file! recover-file-install!)
+          (only-in waybill/install/directory install-directory! recover-directory-install!)
+          (only-in waybill/packaging/reproducible-tar tar-directory->bytes gzip-archive-bytes)
+          (only-in waybill/packaging/msix build-msix! build-msix-bundle!))'
       - name: Check installed CLI
-        run: raco waybill --help
+        shell: bash
+        run: |
+          help="$(raco waybill --help)"
+          printf '%s\n' "$help"
+          for command in build-archive build-msix build-msix-bundle; do
+            grep -F "raco waybill $command " <<< "$help"
+          done
       - name: Test published package
         run: raco test -p waybill
