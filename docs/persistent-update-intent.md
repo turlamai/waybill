@@ -1,0 +1,36 @@
+# Persistent update intent
+
+`waybill/install/journaled-update` adds opt-in persistent lifecycle intent
+to the existing synchronous update APIs. Use
+`apply-journaled-file-update!` or `apply-journaled-directory-update!`
+with the same four required callbacks as `apply-file-update!`.
+
+The reserved sibling paths `.waybill-update` and `.waybill-update-next`
+hold a bounded versioned record published by same-directory rename.
+The caller must serialize the complete lifecycle (including recovery,
+other installers, and uninstallers), control a trusted parent directory,
+and reserve these paths. The protocol handles process interruption, not
+power-loss durability or hostile filesystem writers.
+
+`pending-update-phase` returns false or a pair of the installation kind
+and phase: stop, install, restart, or done. An intent is not proof that an
+external callback completed. In particular, install may have committed
+even when restart intent has not yet been published.
+
+`recover-journaled-update!` requires two callbacks:
+- `#:quiesce` takes destination and phase; return exactly true only once
+  the application cannot hold installation files.
+- `#:reconcile` takes destination, phase and filesystem recovery result.
+  Authenticate the surviving version, inspect actual running state, and
+  make the product-specific restart decision. Return exactly true only
+  once reconciliation is complete.
+
+Recovery returns 'clean, 'completed, or 'reconciled. A published done
+record means restart already approved and needs only journal cleanup.
+Otherwise recovery never replays stop or restart automatically. A
+rejected callback or failed recovery preserves the intent. Reconciliation
+may be invoked again after interruption and must be idempotent. The
+filesystem recovery result alone does not identify the surviving version.
+This is not a persistent supervisor or a drop-in replacement for Rivet's
+existing richer journal. Actual process-kill and consumer parity tests
+remain separate acceptance gates.

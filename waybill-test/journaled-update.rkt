@@ -1,0 +1,80 @@
+#lang racket/base
+(module+ test
+  (require rackunit racket/file racket/path
+           waybill/install/journaled-update waybill/install/update)
+  (define root (make-temporary-file "waybill-lifecycle-~a" 'directory))
+  (dynamic-wind
+    void
+    (lambda ()
+      (define source (build-path root "new"))
+      (define target (build-path root "app"))
+      (define log (path-add-extension target #".waybill-update" #"."))
+      (define next (path-add-extension target #".waybill-update-next" #"."))
+      (define (approve . _) #t)
+      (define (reject . _) #f)
+      (display-to-file "new" source)
+      (display-to-file "old" target)
+      (define (apply-update stop health restart)
+        (apply-journaled-file-update! source target
+          #:stop stop #:check approve #:health-check health #:restart restart))
+      (check-exn exn:fail:update? (lambda () (apply-update reject approve approve)))
+      (check-equal? (pending-update-phase target) '(file . stop))
+      (check-exn #rx"unfinished lifecycle" (lambda () (apply-update approve approve approve)))
+      (check-exn #rx"quiescent"
+                 (lambda () (recover-journaled-update! target #:quiesce reject #:reconcile approve)))
+      (check-equal? (pending-update-phase target) '(file . stop))
+      (check-equal? (recover-journaled-update! target #:quiesce approve #:reconcile approve)
+                    'reconciled)
+      (check-exn exn:fail:update? (lambda () (apply-update approve reject approve)))
+      (check-equal? (pending-update-phase target) '(file . install))
+      (check-equal? (file->string target) "old")
+      (check-equal? (recover-journaled-update! target #:quiesce approve #:reconcile approve)
+                    'reconciled)
+      (check-exn exn:fail:update? (lambda () (apply-update approve approve reject)))
+      (check-equal? (pending-update-phase target) '(file . restart))
+      (check-equal? (file->string target) "new")
+      (check-exn #rx"not reconciled"
+                 (lambda () (recover-journaled-update! target #:quiesce approve #:reconcile reject)))
+      (check-equal? (pending-update-phase target) '(file . restart))
+      (check-equal?
+       (recover-journaled-update! target #:quiesce approve
+         #:reconcile (lambda (p phase result)
+                       (check-equal? phase 'restart)
+                       (check-equal? result 'clean)
+                       (equal? (file->string p) "new")))
+       'reconciled)
+      (check-equal? (apply-update approve approve approve) target)
+      (check-false (pending-update-phase target))
+      ;; Simulated process interruption at the published completion boundary.
+      (display-to-file "waybill-update-v1 file done\n" log)
+      (display-to-file "partial" next)
+      (check-equal? (recover-journaled-update! target #:quiesce reject #:reconcile reject)
+                    'completed)
+      (check-false (file-exists? next))
+      (display-to-file "broken journal" log)
+      (check-exn #rx"invalid lifecycle journal" (lambda () (pending-update-phase target)))
+      (check-equal? (file->string log) "broken journal")
+      (delete-file log)
+      ;; Existing filesystem rollback journal is recovered before reconciliation.
+      (define backup (path-add-extension target #".waybill-old" #"."))
+      (define pending (path-add-extension target #".waybill-pending" #"."))
+      (display-to-file "previous" backup)
+      (display-to-file "replace" pending)
+      (display-to-file "waybill-update-v1 file install\n" log)
+      (check-equal?
+       (recover-journaled-update! target #:quiesce approve
+         #:reconcile (lambda (p phase result)
+                       (and (eq? phase 'install) (eq? result 'rolled-back)
+                            (equal? (file->string p) "previous"))))
+       'reconciled)
+      (check-equal? (file->string target) "previous")
+      (define dir-source (build-path root "prepared"))
+      (define dir-target (build-path root "Fixture.app"))
+      (make-directory dir-source)
+      (display-to-file "directory" (build-path dir-source "version"))
+      (check-equal? (apply-journaled-directory-update! dir-source dir-target
+                       #:stop approve #:check approve #:health-check approve #:restart approve)
+                    dir-target)
+      (check-equal? (file->string (build-path dir-target "version")) "directory")
+      (check-false (pending-update-phase dir-target)))
+    (lambda () (delete-directory/files root))))
