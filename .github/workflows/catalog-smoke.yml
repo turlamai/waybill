@@ -73,10 +73,11 @@ jobs:
           (only-in waybill/selection update-eligible? select-artifact)
           (only-in waybill/manifest/ed25519 verify-ed25519-envelope)
           (only-in waybill/manifest/envelope write-signed-envelope verify-signed-envelope)
-          (only-in waybill/install/transaction install-file! recover-file-install!)
+          (only-in waybill/install/transaction install-file! recover-file-install! uninstall-file!)
           (only-in waybill/install/directory install-directory! recover-directory-install! uninstall-directory!)
           (only-in waybill/install/process run-health-check!)
           (only-in waybill/install/update apply-file-update! apply-directory-update!)
+          (only-in waybill/install/journaled-update apply-journaled-file-update! apply-journaled-directory-update! pending-update-phase recover-journaled-update!)
           (only-in waybill/packaging/reproducible-tar tar-directory->bytes gzip-archive-bytes)
           (only-in waybill/packaging/msix build-msix! build-msix-bundle!))'
       - name: Check installed CLI

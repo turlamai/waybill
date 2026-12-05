@@ -4,8 +4,9 @@
 @author{TurLamAI}
 @defmodule[waybill]
 
-Waybill receives and verifies update artifacts using authenticated metadata
-supplied by the caller. The initial API is unpublished and under validation.
+Waybill packages, signs, transfers and installs software artifacts using
+authenticated metadata supplied by the caller. It is independent of Rivet
+and Glaze.
 
 @section{API}
 
@@ -33,8 +34,9 @@ the file. Download and receive publish only after verification.
 
 @section{Responsibility}
 
-The caller authenticates feed bytes and chooses artifacts. Products and
-platform adapters own installation, restart and recovery.
+The caller authenticates feed bytes and chooses artifacts. Waybill provides
+unmanaged installation and recovery primitives. Products own trust policy,
+process control, release identity verification and native platform adapters.
 
 @section{Update channels}
 
@@ -62,3 +64,40 @@ Recovery handles process interruption, not power-loss durability.
 Native package managers retain responsibility for their own uninstall
 operations. Directory installations use a separate transaction API;
 do not switch transaction types on a destination with unfinished work.
+
+@section{Packaging and distribution}
+
+The standalone @tt{raco waybill --help} lists all thirteen packaging and
+archive construction commands. Native builders consume caller-prepared
+payloads or manifests. Native tools, signing credentials and product
+package identities remain caller-owned. Actual installer upgrade and
+signing compatibility require separate product qualification.
+
+@section{Directory installation and update lifecycle}
+
+@tt{waybill/install/directory} provides @tt{install-directory!},
+@tt{uninstall-directory!} and @tt{recover-directory-install!}. Installation
+consumes a prepared sibling directory. Removal requires an explicit
+@tt{#:check} callback to authorize the unmanaged installation.
+
+@tt{waybill/install/process} provides @tt{run-health-check!}, a bounded
+probe for a short-lived direct child with an absolute executable path.
+@tt{waybill/install/update} provides @tt{apply-file-update!} and
+@tt{apply-directory-update!}, requiring @tt{#:stop}, @tt{#:check},
+@tt{#:health-check} and @tt{#:restart} callbacks. Failures identify the
+stop, install or restart phase; restart failure after commit does not
+roll back installation.
+
+@section{Persistent update recovery}
+
+@tt{waybill/install/journaled-update} exports
+@tt{apply-journaled-file-update!} and @tt{apply-journaled-directory-update!}
+with the same lifecycle callbacks. @tt{pending-update-phase} reports the
+installation kind and phase or false. @tt{recover-journaled-update!}
+requires @tt{#:quiesce} (destination and phase) and @tt{#:reconcile}
+(destination, phase and filesystem recovery result). Reconciliation
+must verify the surviving installation and make a product-specific
+restart decision. It must be safe to retry. Recovery does not blindly
+replay external side effects. All cooperating operations share a
+persistent installation lock. These primitives address process
+interruption, not power-loss durability. Never remove the lock file.

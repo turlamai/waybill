@@ -6,9 +6,9 @@ Waybill 是独立于 GUI 框架的 Racket 软件打包、签名和更新分发�
 
 ## 状态
 
-主分支 0.1 基线支持九种原生安装包、GPG 签名、Windows Authenticode 签名、macOS 签名与公证、Ed25519 发布清单验证、安全下载、更新选择和可恢复的单文件安装事务。Rivet 和 Glaze 正在集成。原生工具及签名证书需要调用方准备；库测试通过不代表所有平台安装及签名流程均已验收。
+当前源码支持原生安装包及归档构建、签名编排、发布清单验证、安全下载、更新选择及可恢复的文件和目录安装、卸载。持久化更新协调停止应用、健康检查、重启与显式恢复。Rivet 和 Glaze 是集成目标，实际迁移尚未完成验收。原生工具及签名凭据由调用方准备。
 
-首轮实现范围和两个框架的接入方式见[架构说明](docs/architecture.md)。
+参见[架构说明](docs/architecture.md)及[发布验收规范](docs/release-acceptance.md)。
 
 ## 安装
 
@@ -20,15 +20,23 @@ raco pkg install waybill
 
 ## 打包及命令行
 
-支持 DEB、RPM、AppImage、Flatpak、Snap、MSI、NSIS、DMG 和组件 PKG。`raco waybill --help` 列出校验、下载及全部九种构建命令。库接口位于 `waybill/packaging/`。
+支持 DEB、RPM、AppImage、Flatpak、Snap、Pacman、MSI、NSIS、MSIX、MSIX Bundle、DMG、组件 PKG 及可移植归档。`raco waybill --help` 列出校验、下载及全部 13 个打包与归档构建命令。库接口位于 `waybill/packaging/`。
 
 ## API
 
-`download-artifact!` 通过 HTTPS 获取制品；`receive-artifact!` 接收调用者提供的输入端口；`verify-artifact!` 校验现有文件。调用者负责认证元数据，提供大小、SHA-256 和可选签名验证回调。回调返回 `#f` 或抛出异常时拒绝制品。通过全部验证后才替换目标文件。访问私有 HTTPS 服务时，可通过库的 `#:trusted-ca-file` 参数，或在 `raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES` 后追加 `--ca-file PEM_FILE`。指定的 PEM 根证书仅替代本次下载的默认信任根，证书及主机名验证仍为强制要求。`waybill/manifest/ed25519` 提供签名发布清单验证；`waybill/install/transaction` 提供单文件安装与恢复。应用目录替换和进程重启仍由调用方负责。
+`download-artifact!` 通过 HTTPS 获取制品；`receive-artifact!` 接收调用者提供的输入端口；`verify-artifact!` 校验现有文件。调用者负责认证元数据，提供大小、SHA-256 和可选签名验证回调。回调返回 `#f` 或抛出异常时拒绝制品。通过全部验证后才替换目标文件。访问私有 HTTPS 服务时，可通过库的 `#:trusted-ca-file` 参数，或在 `raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES` 后追加 `--ca-file PEM_FILE`。指定的 PEM 根证书仅替代本次下载的默认信任根，证书及主机名验证仍为强制要求。`waybill/manifest/ed25519` 提供签名发布清单验证；`waybill/channel` 和 `waybill/selection` 提供版本资格及制品选择，调用方必须先认证发布清单。
 
-### 非包管理器管理的单文件安装与卸载
+### 非包管理器管理的安装与更新
 
-`waybill/install/transaction` 提供 `install-file!`、`uninstall-file!` 和 `recover-file-install!`。调用方需先停止应用并保证父目录可信。卸载返回 `'removed` 或 `'absent`；恢复操作撤销未提交的卸载，或完成已提交的清理。原生包管理器负责其管理的软件卸载。事务支持进程中断恢复，不保证断电持久性。
+| 模块 | 接口 |
+| --- | --- |
+| `waybill/install/transaction` | `install-file!`、`uninstall-file!`、`recover-file-install!` |
+| `waybill/install/directory` | `install-directory!`、`uninstall-directory!`、`recover-directory-install!` |
+| `waybill/install/process` | `run-health-check!` |
+| `waybill/install/update` | `apply-file-update!`、`apply-directory-update!` |
+| `waybill/install/journaled-update` | `apply-journaled-file-update!`、`apply-journaled-directory-update!`、`pending-update-phase`、`recover-journaled-update!` |
+
+调用方负责信任策略、进程控制、实际安装版本认证及可信父目录。目录安装会消耗预先准备的同级目录。遵循协议的操作使用统一持久锁，未完成的持久化更新必须先恢复。原生包管理器保留其管理软件的更新、卸载职责。参见[健康检查](docs/process-health-check.md)、[生命周期编排](docs/update-lifecycle.md)及[持久化恢复](docs/persistent-update-intent.md)。事务支持进程中断恢复，不保证断电持久性。
 
 ## 从源码开发
 
@@ -40,7 +48,7 @@ raco test -p waybill
 raco setup --doc-index --check-pkg-deps --pkgs waybill
 ```
 
-CI 使用 Racket 9.0 和 9.3，在 Linux、macOS 和 Windows 上验证制品传输。反馈入口见[贡献指南](CONTRIBUTING.md)和[安全政策](SECURITY.md)。
+CI 使用 Racket 9.0 和 9.3，在 Linux、macOS 和 Windows 上运行测试，并通过 DEB、RPM、NSIS、MSI、MSIX、DMG、PKG 原生制品测试补充库级验证。制品验收不等同于实际产品安装升级、签名或公证兼容性验收。反馈入口见[贡献指南](CONTRIBUTING.md)和[安全政策](SECURITY.md)。
 
 ## 许可证
 
