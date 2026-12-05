@@ -16,9 +16,9 @@ and four required single-path callbacks:
 
 Each callback must return exactly true to approve its phase. The caller
 must authenticate release metadata and payloads, own a trusted parent
-directory, and serialize the entire lifecycle externally (including
-shutdown and restart). The existing transaction lock only covers the
-filesystem installation itself. Callbacks must not mutate transaction
+directory, and coordinate external installers. The shared persistent
+installation lock now covers the entire lifecycle, including shutdown and
+restart. Competing Waybill operations fail rather than wait. Callbacks must not mutate transaction
 paths or reenter the updater.
 
 ```racket

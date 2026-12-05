@@ -1,5 +1,6 @@
 #lang racket/base
-(require racket/file racket/path)
+(require racket/file racket/path
+         (only-in "private/coordination.rkt" with-install-operation))
 (provide install-directory! recover-directory-install! uninstall-directory!)
 
 ;; Caller authenticates and prepares a complete sibling directory on the
@@ -25,15 +26,8 @@
           (suffix target #".waybill-dir-journal")))
 (define (removed-marker target)
   (suffix target #".waybill-dir-removed"))
-(define (with-lock target thunk)
-  (define lock (suffix target #".waybill-lock"))
-  (make-parent-directory* target)
-  (check-kind lock regular?)
-  (call-with-output-file lock #:exists 'append
-    (lambda (port)
-      (unless (port-try-file-lock? port 'exclusive)
-        (error 'directory-install "installation is locked"))
-      (dynamic-wind void thunk (lambda () (port-file-unlock port))))))
+(define (with-lock target thunk #:source [source #f])
+  (with-install-operation target thunk #:source source))
 (define (check-paths target staged backup pending journal removed)
   (for ([p (list target staged backup)]) (check-kind p dir?))
   (for ([p (list pending journal removed)]) (check-kind p regular?)))
@@ -134,7 +128,7 @@
         (unless (eq? #t (health-check target))
           (error 'install-directory! "installed directory failed health check"))
         (parameterize-break #f (delete-file pending)))
-      (remove-dir! backup)))
+      (remove-dir! backup)) #:source input)
   destination)
 
 ;; Recursive removal is only for an explicitly authorized, unmanaged
