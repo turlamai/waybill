@@ -65,7 +65,7 @@ Native package managers retain responsibility for their own uninstall
 operations. Directory installations use a separate transaction API;
 do not switch transaction types on a destination with unfinished work.
 
-@section{Packaging and distribution}
+@section[#:tag "packaging"]{Packaging and distribution}
 
 The standalone @tt{raco waybill --help} lists all thirteen packaging and
 archive construction commands. Native builders consume caller-prepared
@@ -73,7 +73,7 @@ payloads or manifests. Native tools, signing credentials and product
 package identities remain caller-owned. Actual installer upgrade and
 signing compatibility require separate product qualification.
 
-@section{Directory installation and update lifecycle}
+@section[#:tag "install-lifecycle"]{Directory installation and update lifecycle}
 
 @tt{waybill/install/directory} provides @tt{install-directory!},
 @tt{uninstall-directory!} and @tt{recover-directory-install!}. Installation
@@ -88,7 +88,7 @@ probe for a short-lived direct child with an absolute executable path.
 stop, install or restart phase; restart failure after commit does not
 roll back installation.
 
-@section{Persistent update recovery}
+@section[#:tag "persistent-recovery"]{Persistent update recovery}
 
 @tt{waybill/install/journaled-update} exports
 @tt{apply-journaled-file-update!} and @tt{apply-journaled-directory-update!}

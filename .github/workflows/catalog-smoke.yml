@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       candidate_commit:
-        description: 'Optional full commit SHA for an isolated candidate installation; empty tests the public catalog'
+        description: 'Optional full commit SHA for an isolated candidate installation; empty tests the public catalog on manual runs'
         required: false
         type: string
         default: ''
@@ -18,17 +18,19 @@ permissions:
   contents: read
 
 concurrency:
-  group: catalog-consumer-smoke-${{ github.ref }}
+  group: catalog-consumer-smoke-${{ github.event_name }}-${{ github.ref }}-${{ inputs.candidate_commit || 'default' }}
   cancel-in-progress: true
 
 jobs:
   catalog:
+    name: ${{ matrix.origin }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+        origin: ${{ github.event_name == 'push' && fromJSON('["candidate","catalog"]') || (inputs.candidate_commit != '' && fromJSON('["candidate"]') || fromJSON('["catalog"]')) }}
     steps:
       - uses: Bogdanp/setup-racket@2466913449df77df2bad149d1f2fc4e1ea4795dd # v1.15
         with:
@@ -37,13 +39,13 @@ jobs:
           variant: CS
           version: "9.3"
       - name: Install from public catalog (no checkout or source pin)
-        if: inputs.candidate_commit == ''
+        if: matrix.origin == 'catalog'
         run: raco pkg install --auto --no-docs --catalog https://pkgs.racket-lang.org waybill
       - name: Install exact candidate revision (no checkout)
-        if: inputs.candidate_commit != ''
+        if: matrix.origin == 'candidate'
         shell: bash
         env:
-          CANDIDATE_COMMIT: ${{ inputs.candidate_commit }}
+          CANDIDATE_COMMIT: ${{ inputs.candidate_commit || github.sha }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -52,6 +54,7 @@ jobs:
             exit 1
           fi
           raco pkg install --auto --no-docs --name waybill "https://github.com/$REPOSITORY.git#$CANDIDATE_COMMIT"
+          racket -e '(require pkg/lib) (define actual (pkg-info-checksum (hash-ref (installed-pkg-table) "waybill"))) (unless (and (string? actual) (string-ci=? actual (getenv "CANDIDATE_COMMIT"))) (error (quote candidate) "installed checksum does not match requested commit: ~a" actual))'
       - name: Record installed package origin and checksum
         run: raco pkg show waybill
       - name: Check consumer API
