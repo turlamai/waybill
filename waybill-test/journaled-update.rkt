@@ -43,7 +43,7 @@
       ;; Invalid sources and unrelated raw transactions must not stop
       ;; the application or publish a lifecycle record.
       (define stops 0)
-      (define (count-stop _) (set! stops (add1 stops)) #t)
+      (define (count-stop . _) (set! stops (add1 stops)) #t)
       (define (attempt input)
         (apply-journaled-file-update! input target
           #:stop count-stop #:check approve #:health-check approve #:restart approve))
