@@ -141,22 +141,47 @@
      context]
     [else (ssl-secure-client-context)]))
 
-(define (call-with-https-response url-string consume context [remaining 10])
+;; The outer download custodian owns the worker and all connections.
+;; A per-hop deadline covers DNS, TCP, TLS and response headers, independently
+;; of body stall detection. On failure the outer owner closes all resources.
+(define (call-with-connection-deadline seconds thunk)
+  (cond
+    [(not seconds) (thunk)]
+    [else
+     (define ready (make-async-channel))
+     (thread
+      (lambda ()
+        (with-handlers ([exn? (lambda (e) (async-channel-put ready (cons 'error e)))])
+          (call-with-values thunk
+            (lambda results (async-channel-put ready (cons 'ok results)))))))
+     (define outcome (sync/timeout/enable-break seconds ready))
+     (unless outcome
+       (error 'download-artifact! "connection/response header deadline exceeded (~a seconds)" seconds))
+     (if (eq? (car outcome) 'error)
+         (raise (cdr outcome))
+         (apply values (cdr outcome)))]))
+
+(define (call-with-https-response url-string consume context connect [remaining 10])
   (define u (string->url url-string))
   (unless (and (equal? (url-scheme u) "https") (url-host u)
                (not (url-user u)))
     (error 'download-artifact! "artifact URL must use HTTPS without userinfo"))
-  (define conn (http-conn-open (url-host u) #:port (or (url-port u) 443)
-                               #:ssl? context))
+  (define-values (conn status headers in)
+    (call-with-connection-deadline
+     connect
+     (lambda ()
+       (define conn (http-conn-open (url-host u) #:port (or (url-port u) 443)
+                                    #:ssl? context))
+       (define-values (status headers in)
+         (http-conn-sendrecv! conn
+          (url->string (struct-copy url u [scheme #f] [host #f] [port #f]
+                                    [user #f] [fragment #f]))
+          #:headers '("User-Agent: Waybill/1" "Accept-Encoding: identity")))
+       (values conn status headers in))))
   (define next
     (dynamic-wind
       void
       (lambda ()
-        (define-values (status headers in)
-          (http-conn-sendrecv! conn
-           (url->string (struct-copy url u [scheme #f] [host #f] [port #f]
-                                     [user #f] [fragment #f]))
-           #:headers '("User-Agent: Waybill/1" "Accept-Encoding: identity")))
         (dynamic-wind
           void
           (lambda ()
@@ -178,7 +203,7 @@
               [else (error 'download-artifact! "unexpected HTTP status: ~a" code)]))
           (lambda () (close-input-port in))))
       (lambda () (http-conn-close! conn))))
-  (when next (call-with-https-response next consume context (sub1 remaining))))
+  (when next (call-with-https-response next consume context connect (sub1 remaining))))
 
 (define (download-artifact! url destination
                             #:size size #:sha256 digest #:maximum-bytes maximum
@@ -186,7 +211,10 @@
                             #:progress-every [progress-every #f]
                             #:stall-timeout-seconds [stall 60]
                             #:total-timeout-seconds [total 1800]
-                            #:trusted-ca-file [trusted-ca-file #f])
+                            #:trusted-ca-file [trusted-ca-file #f]
+                            #:connect-timeout-seconds [connect #f])
+  (unless (or (not connect) (and (real? connect) (positive? connect) (< connect +inf.0)))
+    (raise-argument-error 'download-artifact! "(or/c #f finite-positive-real?)" connect))
   (unless (or (not total) (and (real? total) (positive? total) (< total +inf.0)))
     (raise-argument-error 'download-artifact! "(or/c #f finite-positive-real?)" total))
   (unless (or (not progress-every) (exact-positive-integer? progress-every))
@@ -224,7 +252,7 @@
                                    #:maximum-bytes maximum #:validate validate
                                    #:on-progress progress #:progress-every progress-every #:stall-timeout-seconds stall
                                    #:total-timeout-seconds total))
-              context)
+              context connect)
              (async-channel-put result (cons 'ok staged))))))
       (define outcome (sync/timeout/enable-break total result))
       (unless outcome (error 'download-artifact! "download deadline exceeded"))
