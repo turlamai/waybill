@@ -1,7 +1,8 @@
 #lang racket/base
 (module+ test
   (require rackunit racket/file racket/path
-           waybill/install/journaled-update waybill/install/update)
+           waybill/install/journaled-update waybill/install/update
+           waybill/install/transaction waybill/install/directory)
   (define root (make-temporary-file "waybill-lifecycle-~a" 'directory))
   (dynamic-wind
     void
@@ -10,7 +11,7 @@
       (define target (build-path root "app"))
       (define log (path-add-extension target #".waybill-update" #"."))
       (define next (path-add-extension target #".waybill-update-next" #"."))
-      (define lock (path-add-extension target #".waybill-update-lock" #"."))
+      (define lock (path-add-extension target #".waybill-lock" #"."))
       (define (approve . _) #t)
       (define (reject . _) #f)
       (display-to-file "new" source)
@@ -29,6 +30,8 @@
                          (lambda () (apply-update approve approve approve)))
               (check-exn #rx"lifecycle is locked"
                          (lambda () (recover-journaled-update! target #:quiesce approve #:reconcile approve)))
+              (check-exn #rx"locked" (lambda () (install-file! source target)))
+              (check-exn #rx"locked" (lambda () (recover-file-install! target)))
               (check-false (pending-update-phase target))
               (check-equal? (file->string target) "old"))
             (lambda () (port-file-unlock port)))))
@@ -38,6 +41,8 @@
                      #:stop approve #:check approve #:health-check approve #:restart approve)))
       (check-exn exn:fail:update? (lambda () (apply-update reject approve approve)))
       (check-equal? (pending-update-phase target) '(file . stop))
+      (check-exn #rx"unfinished lifecycle" (lambda () (install-file! source target)))
+      (check-exn #rx"unfinished lifecycle" (lambda () (recover-file-install! target)))
       (check-exn #rx"unfinished lifecycle" (lambda () (apply-update approve approve approve)))
       (check-exn #rx"quiescent"
                  (lambda () (recover-journaled-update! target #:quiesce reject #:reconcile approve)))
@@ -62,7 +67,16 @@
                        (check-equal? result 'clean)
                        (equal? (file->string p) "new")))
        'reconciled)
-      (check-equal? (apply-update approve approve approve) target)
+      (check-equal? (apply-update
+                     (lambda (p)
+                       (check-exn #rx"locked" (lambda () (install-file! source p)))
+                       #t)
+                     (lambda (p)
+                       (check-exn #rx"locked" (lambda () (recover-file-install! p)))
+                       #t)
+                     (lambda (p)
+                       (check-exn #rx"locked" (lambda () (install-file! source p)))
+                       #t)) target)
       (check-false (pending-update-phase target))
       ;; Simulated process interruption at the published completion boundary.
       (display-to-file "waybill-update-v1 file done\n" log)
@@ -92,7 +106,10 @@
       (make-directory dir-source)
       (display-to-file "directory" (build-path dir-source "version"))
       (check-equal? (apply-journaled-directory-update! dir-source dir-target
-                       #:stop approve #:check approve #:health-check approve #:restart approve)
+                       #:stop approve #:check approve #:health-check approve
+                       #:restart (lambda (p)
+                                   (check-exn #rx"locked" (lambda () (uninstall-directory! p #:check approve)))
+                                   #t))
                     dir-target)
       (check-equal? (file->string (build-path dir-target "version")) "directory")
       (check-false (pending-update-phase dir-target))

@@ -1,5 +1,6 @@
 #lang racket/base
-(require racket/file racket/path)
+(require racket/file racket/path
+         (only-in "private/coordination.rkt" with-install-operation))
 (provide install-file! recover-file-install!)
 
 ;; Reserved sibling paths. Cooperating installers share a persistent lock
@@ -19,18 +20,8 @@
 
 ;; Do not unlink the lock file: a waiter might still hold the old inode.
 ;; OS advisory locks are released when the port/process closes.
-(define (with-install-lock target thunk)
-  (define lock (lock-path target))
-  (make-parent-directory* target)
-  (check-paths! lock)
-  (call-with-output-file lock
-    #:exists 'append
-    (lambda (port)
-      (unless (port-try-file-lock? port 'exclusive)
-        (error 'file-install "installation is locked by another operation"))
-      (dynamic-wind
-        void thunk
-        (lambda () (port-file-unlock port))))))
+(define (with-install-lock target thunk #:source [source #f])
+  (with-install-operation target thunk #:source source))
 
 (define (present? p)
   (or (file-exists? p) (directory-exists? p) (link-exists? p)))
@@ -94,7 +85,8 @@
                  (equal? (file-or-directory-identity input)
                          (file-or-directory-identity (lock-path target)))))
     (error 'install-file! "source must not alias lock file"))
-  (with-install-lock target (lambda () (install/locked! input target check health-check)))
+  (with-install-lock target (lambda () (install/locked! input target check health-check))
+                     #:source input)
   destination)
 
 (define (install/locked! input target check health-check)

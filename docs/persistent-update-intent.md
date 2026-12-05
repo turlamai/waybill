@@ -7,11 +7,13 @@ with the same four required callbacks as `apply-file-update!`.
 
 The reserved sibling paths `.waybill-update` and `.waybill-update-next`
 hold a bounded versioned record published by same-directory rename.
-A persistent sibling `.waybill-update-lock` is held for the full journaled
-apply or recovery operation, including callbacks. Competing journaled
-operations fail immediately rather than wait. Never unlink the lock file.
-The caller must still coordinate raw installers and uninstallers, control
-a trusted parent directory and reserve all transaction paths. Callbacks
+The existing persistent sibling `.waybill-lock` is held for the full
+journaled apply or recovery operation, including callbacks. All Waybill
+file/directory installation, recovery, directory removal and synchronous
+update operations share that lock; competing operations fail immediately.
+Raw operations refuse an outstanding lifecycle journal. Never unlink the
+lock file. The caller must coordinate external installers, control a trusted
+parent directory and reserve all transaction paths. Callbacks
 must not reenter apply or recovery. Phase queries are read-only snapshots,
 not authorization to perform a competing operation. The protocol handles process interruption, not
 power-loss durability or hostile filesystem writers.
