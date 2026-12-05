@@ -2,10 +2,10 @@ name: Windows native package qualification
 
 on:
   pull_request:
-    paths: ['waybill/packaging/nsis.rkt', 'waybill-cli/**', 'waybill-test/native-nsis-release-parity.rkt', '.github/workflows/windows-native.yml', 'info.rkt']
+    paths: ['waybill/packaging/nsis.rkt', 'waybill/packaging/msi.rkt', 'waybill/packaging/identity.rkt', 'waybill-test/native-msi-release-parity.rkt', 'waybill-cli/**', 'waybill-test/native-nsis-release-parity.rkt', '.github/workflows/windows-native.yml', 'info.rkt']
   push:
     branches: [main]
-    paths: ['waybill/packaging/nsis.rkt', 'waybill-cli/**', 'waybill-test/native-nsis-release-parity.rkt', '.github/workflows/windows-native.yml', 'info.rkt']
+    paths: ['waybill/packaging/nsis.rkt', 'waybill/packaging/msi.rkt', 'waybill/packaging/identity.rkt', 'waybill-test/native-msi-release-parity.rkt', 'waybill-cli/**', 'waybill-test/native-nsis-release-parity.rkt', '.github/workflows/windows-native.yml', 'info.rkt']
   workflow_dispatch:
 
 permissions:
@@ -49,3 +49,33 @@ jobs:
         env:
           WAYBILL_REQUIRE_NATIVE_NSIS: "1"
         run: raco test waybill-test/native-nsis-release-parity.rkt
+
+  msi:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: Bogdanp/setup-racket@2466913449df77df2bad149d1f2fc4e1ea4795dd
+        with:
+          architecture: x64
+          distribution: full
+          variant: CS
+          version: "9.3"
+      - name: Provision WiX 5.0.2 and matching extensions
+        shell: pwsh
+        run: |
+          $toolPath = Join-Path $env:RUNNER_TEMP 'waybill-wix'
+          dotnet tool install wix --version 5.0.2 --tool-path $toolPath
+          if ($LASTEXITCODE -ne 0) { throw 'WiX provisioning failed' }
+          $wix = Join-Path $toolPath 'wix.exe'
+          foreach ($extension in @('WixToolset.UI.wixext/5.0.2', 'WixToolset.Util.wixext/5.0.2')) {
+            & $wix extension add -g $extension
+            if ($LASTEXITCODE -ne 0) { throw "WiX extension provisioning failed: $extension" }
+          }
+          Add-Content $env:GITHUB_PATH $toolPath
+      - name: Install library
+        run: raco pkg install --auto --no-docs --name waybill --link "${{ github.workspace }}"
+      - name: Qualify actual MSI metadata
+        env:
+          WAYBILL_REQUIRE_NATIVE_MSI: "1"
+        run: raco test waybill-test/native-msi-release-parity.rkt
