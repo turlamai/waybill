@@ -2,10 +2,10 @@ name: Windows native package qualification
 
 on:
   pull_request:
-    paths: ['waybill/packaging/nsis.rkt', 'waybill/packaging/msi.rkt', 'waybill/packaging/identity.rkt', 'waybill-test/native-msi-release-parity.rkt', 'waybill-cli/**', 'waybill-test/native-nsis-release-parity.rkt', '.github/workflows/windows-native.yml', 'info.rkt']
+    paths: ['waybill/packaging/nsis.rkt', 'waybill/packaging/msix.rkt', 'waybill-test/native-msix-release-parity.rkt', 'waybill/packaging/msi.rkt', 'waybill/packaging/identity.rkt', 'waybill-test/native-msi-release-parity.rkt', 'waybill-cli/**', 'waybill-test/native-nsis-release-parity.rkt', '.github/workflows/windows-native.yml', 'info.rkt']
   push:
     branches: [main]
-    paths: ['waybill/packaging/nsis.rkt', 'waybill/packaging/msi.rkt', 'waybill/packaging/identity.rkt', 'waybill-test/native-msi-release-parity.rkt', 'waybill-cli/**', 'waybill-test/native-nsis-release-parity.rkt', '.github/workflows/windows-native.yml', 'info.rkt']
+    paths: ['waybill/packaging/nsis.rkt', 'waybill/packaging/msix.rkt', 'waybill-test/native-msix-release-parity.rkt', 'waybill/packaging/msi.rkt', 'waybill/packaging/identity.rkt', 'waybill-test/native-msi-release-parity.rkt', 'waybill-cli/**', 'waybill-test/native-nsis-release-parity.rkt', '.github/workflows/windows-native.yml', 'info.rkt']
   workflow_dispatch:
 
 permissions:
@@ -79,3 +79,33 @@ jobs:
         env:
           WAYBILL_REQUIRE_NATIVE_MSI: "1"
         run: raco test waybill-test/native-msi-release-parity.rkt
+
+  msix:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: Bogdanp/setup-racket@2466913449df77df2bad149d1f2fc4e1ea4795dd
+        with:
+          architecture: x64
+          distribution: full
+          variant: CS
+          version: "9.3"
+      - name: Locate Windows SDK MakeAppx
+        shell: pwsh
+        run: |
+          $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+          $tool = Get-ChildItem $sdk -Directory |
+            Where-Object { $_.Name -match '^10\.[0-9]+\.[0-9]+\.[0-9]+$' } |
+            Sort-Object { [version]$_.Name } -Descending |
+            ForEach-Object { Join-Path $_.FullName 'x64\MakeAppx.exe' } |
+            Where-Object { Test-Path $_ } |
+            Select-Object -First 1
+          if (-not $tool) { throw 'Windows SDK MakeAppx unavailable' }
+          Add-Content $env:GITHUB_PATH (Split-Path $tool -Parent)
+      - name: Install library
+        run: raco pkg install --auto --no-docs --name waybill --link "${{ github.workspace }}"
+      - name: Qualify actual MSIX packages and bundle
+        env:
+          WAYBILL_REQUIRE_NATIVE_MSIX: "1"
+        run: raco test waybill-test/native-msix-release-parity.rkt
