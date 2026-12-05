@@ -6,10 +6,15 @@
 (provide apply-journaled-file-update! apply-journaled-directory-update!
          pending-update-phase recover-journaled-update!)
 
-;; The caller owns a trusted parent and serializes all lifecycle operations,
-;; including raw installers. The log is an intent, not proof of a side effect.
+;; Journaled operations serialize through their own persistent advisory lock.
+;; The caller owns a trusted parent and coordinates non-journaled installers.
+;; The log is an intent, not proof of a side effect.
 ;; Fixed bounded records avoid reading arbitrary serialized Racket objects.
-(define (normal p) (simplify-path (path->complete-path p)))
+(define (normal p)
+  (define-values (parent name _) (split-path (simplify-path (path->complete-path p))))
+  (unless (and (path? parent) (path? name))
+    (error 'journaled-update "path must name a non-root installation"))
+  (build-path parent name))
 (define (present? p)
   (or (file-exists? p) (directory-exists? p) (link-exists? p)))
 (define (regular? p) (and (file-exists? p) (not (link-exists? p))))
@@ -17,6 +22,17 @@
   (path-add-extension target #".waybill-update" #"."))
 (define (temp-path target)
   (path-add-extension target #".waybill-update-next" #"."))
+(define (lock-path target)
+  (path-add-extension target #".waybill-update-lock" #"."))
+(define (journal-paths target)
+  (list (log-path target) (temp-path target) (lock-path target)))
+(define (transaction-paths target)
+  (for/list ([suffix (in-list '(#".waybill-lock" #".waybill-new" #".waybill-old"
+                                #".waybill-pending" #".waybill-journal" #".waybill-removed"
+                                #".waybill-dir-new" #".waybill-dir-old"
+                                #".waybill-dir-pending" #".waybill-dir-journal"
+                                #".waybill-dir-removed"))])
+    (path-add-extension target suffix #".")))
 (define (guard-path p)
   (when (and (present? p) (not (regular? p)))
     (error 'journaled-update "unexpected non-regular journal path: ~a" p)))
@@ -26,12 +42,37 @@
            (equal? (file-or-directory-identity a)
                    (file-or-directory-identity b)))))
 (define (guard target)
-  (define log (log-path target))
-  (define tmp (temp-path target))
-  (guard-path log)
-  (guard-path tmp)
-  (when (or (aliases? target log) (aliases? target tmp) (aliases? log tmp))
-    (error 'journaled-update "journal paths must not alias destination or one another")))
+  (define reserved (journal-paths target))
+  (for ([p (in-list reserved)]) (guard-path p))
+  (for ([p (in-list reserved)])
+    (when (or (for/or ([q (in-list (cons target (transaction-paths target)))])
+                (aliases? p q))
+              (for/or ([q (in-list reserved)] #:unless (equal? p q))
+                (aliases? p q)))
+      (error 'journaled-update "journal paths must not alias installation or transaction paths"))))
+;; Distinct from the filesystem install lock: the nested installer acquires
+;; that lock itself. Never remove this persistent lock file.
+(define (with-lifecycle-lock target thunk #:source [source #f])
+  (guard target)
+  (when (and source
+             (for/or ([p (in-list (append (journal-paths target) (transaction-paths target)))])
+               (aliases? source p)))
+    (error 'journaled-update "source must not alias reserved transaction paths"))
+  (make-parent-directory* target)
+  (call-with-output-file (lock-path target) #:exists 'append
+    (lambda (port)
+      (unless (port-try-file-lock? port 'exclusive)
+        (error 'journaled-update "lifecycle is locked by another operation"))
+      (dynamic-wind
+        void
+        (lambda ()
+          (guard target)
+          (when (and source
+                     (for/or ([p (in-list (append (journal-paths target) (transaction-paths target)))])
+                       (aliases? source p)))
+            (error 'journaled-update "source must not alias reserved transaction paths"))
+          (thunk))
+        (lambda () (port-file-unlock port))))))
 (define (encode kind phase)
   (string->bytes/utf-8 (format "waybill-update-v1 ~a ~a\n" kind phase)))
 (define (read-state target)
@@ -71,29 +112,27 @@
   (for ([p (in-list (list stop check health restart))]) (callback! who p 1))
   (define input (normal source))
   (define target (normal destination))
-  (guard target)
-  (when (or (aliases? input (log-path target))
-            (aliases? input (temp-path target)))
-    (error who "source must not alias lifecycle journal paths"))
-  (when (read-state target)
-    (error who "unfinished lifecycle; recover before starting another update"))
-  (make-parent-directory* target)
-  (publish! target kind 'stop)
-  ;; Publish the next phase before its first externally visible side effect.
-  (updater input target
-           #:stop (lambda (p)
-                    (define approved (stop p))
-                    (when (eq? approved #t) (publish! target kind 'install))
-                    approved)
-           #:check check
-           #:health-check health
-           #:restart (lambda (p)
-                       (publish! target kind 'restart)
-                       (define approved (restart p))
-                       (when (eq? approved #t) (publish! target kind 'done))
-                       approved))
-  (clear! target)
-  destination)
+  (with-lifecycle-lock target
+    (lambda ()
+      (when (read-state target)
+        (error who "unfinished lifecycle; recover before starting another update"))
+      (publish! target kind 'stop)
+      ;; Publish the next phase before its first externally visible side effect.
+      (updater input target
+               #:stop (lambda (p)
+                        (define approved (stop p))
+                        (when (eq? approved #t) (publish! target kind 'install))
+                        approved)
+               #:check check
+               #:health-check health
+               #:restart (lambda (p)
+                           (publish! target kind 'restart)
+                           (define approved (restart p))
+                           (when (eq? approved #t) (publish! target kind 'done))
+                           approved))
+      (clear! target)
+      destination
+      ) #:source input))
 (define (apply-journaled-file-update! source destination
                                      #:stop stop #:check check
                                      #:health-check health #:restart restart)
@@ -112,24 +151,26 @@
   (callback! 'recover-journaled-update! quiesce 2)
   (callback! 'recover-journaled-update! reconcile 3)
   (define target (normal destination))
-  (define state (read-state target))
-  (cond
-    [(not state)
-     (discard-temp! target)
-     'clean]
-    [(eq? (cdr state) 'done)
-     ;; Restart approved and completion was published; no callback replay.
-     (clear! target)
-     'completed]
-    [else
-     (define phase (cdr state))
-     (unless (eq? #t (quiesce target phase))
-       (error 'recover-journaled-update! "application not confirmed quiescent"))
-     (define result
-       (case (car state)
-         [(file) (recover-file-install! target)]
-         [(directory) (recover-directory-install! target)]))
-     (unless (eq? #t (reconcile target phase result))
-       (error 'recover-journaled-update! "surviving installation not reconciled"))
-     (clear! target)
-     'reconciled]))
+  (with-lifecycle-lock target
+    (lambda ()
+      (define state (read-state target))
+      (cond
+        [(not state)
+         (discard-temp! target)
+         'clean]
+        [(eq? (cdr state) 'done)
+         ;; Restart approved and completion was published; no callback replay.
+         (clear! target)
+         'completed]
+        [else
+         (define phase (cdr state))
+         (unless (eq? #t (quiesce target phase))
+           (error 'recover-journaled-update! "application not confirmed quiescent"))
+         (define result
+           (case (car state)
+             [(file) (recover-file-install! target)]
+             [(directory) (recover-directory-install! target)]))
+         (unless (eq? #t (reconcile target phase result))
+           (error 'recover-journaled-update! "surviving installation not reconciled"))
+         (clear! target)
+         'reconciled]))))

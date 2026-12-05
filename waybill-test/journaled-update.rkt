@@ -10,6 +10,7 @@
       (define target (build-path root "app"))
       (define log (path-add-extension target #".waybill-update" #"."))
       (define next (path-add-extension target #".waybill-update-next" #"."))
+      (define lock (path-add-extension target #".waybill-update-lock" #"."))
       (define (approve . _) #t)
       (define (reject . _) #f)
       (display-to-file "new" source)
@@ -17,6 +18,24 @@
       (define (apply-update stop health restart)
         (apply-journaled-file-update! source target
           #:stop stop #:check approve #:health-check health #:restart restart))
+      ;; Hold the exact lifecycle lock across a competing apply/recovery.
+      (call-with-output-file lock #:exists 'append
+        (lambda (port)
+          (check-true (port-try-file-lock? port 'exclusive))
+          (dynamic-wind
+            void
+            (lambda ()
+              (check-exn #rx"lifecycle is locked"
+                         (lambda () (apply-update approve approve approve)))
+              (check-exn #rx"lifecycle is locked"
+                         (lambda () (recover-journaled-update! target #:quiesce approve #:reconcile approve)))
+              (check-false (pending-update-phase target))
+              (check-equal? (file->string target) "old"))
+            (lambda () (port-file-unlock port)))))
+      (check-exn #rx"source must not alias"
+                 (lambda ()
+                   (apply-journaled-file-update! lock target
+                     #:stop approve #:check approve #:health-check approve #:restart approve)))
       (check-exn exn:fail:update? (lambda () (apply-update reject approve approve)))
       (check-equal? (pending-update-phase target) '(file . stop))
       (check-exn #rx"unfinished lifecycle" (lambda () (apply-update approve approve approve)))
@@ -76,5 +95,7 @@
                        #:stop approve #:check approve #:health-check approve #:restart approve)
                     dir-target)
       (check-equal? (file->string (build-path dir-target "version")) "directory")
-      (check-false (pending-update-phase dir-target)))
+      (check-false (pending-update-phase dir-target))
+      (check-false (pending-update-phase (path->directory-path dir-target)))
+      (check-true (file-exists? lock)))
     (lambda () (delete-directory/files root))))
