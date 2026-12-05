@@ -94,12 +94,38 @@
       (display-to-file "previous" backup)
       (display-to-file "replace" pending)
       (display-to-file "waybill-update-v1 file install\n" log)
+      (define (confirm-rollback p phase result)
+        (check-equal? phase 'install)
+        (check-equal? result 'rolled-back)
+        (check-equal? (file->string p) "previous"))
+      (check-exn #rx"not reconciled"
+                 (lambda ()
+                   (recover-journaled-update! target #:quiesce approve
+                     #:reconcile (lambda (p phase result)
+                                   (confirm-rollback p phase result)
+                                   #f))))
+      (check-false (file-exists? pending))
+      (check-false (file-exists? backup))
+      (check-equal? (pending-update-phase target) '(file . install))
+      (check-equal? (file->bytes log)
+                    #"waybill-update-v1 file install recovered rolled-back\n")
+      (check-exn #rx"reconcile interrupted"
+                 (lambda ()
+                   (recover-journaled-update! target #:quiesce approve
+                     #:reconcile (lambda (p phase result)
+                                   (confirm-rollback p phase result)
+                                   (error "reconcile interrupted")))))
+      (check-exn #rx"quiescent"
+                 (lambda ()
+                   (recover-journaled-update! target #:quiesce reject
+                     #:reconcile (lambda _ (error "must not call reconciliation")))))
       (check-equal?
        (recover-journaled-update! target #:quiesce approve
          #:reconcile (lambda (p phase result)
-                       (and (eq? phase 'install) (eq? result 'rolled-back)
-                            (equal? (file->string p) "previous"))))
+                       (confirm-rollback p phase result)
+                       #t))
        'reconciled)
+      (check-false (file-exists? log))
       (check-equal? (file->string target) "previous")
       (define dir-source (build-path root "prepared"))
       (define dir-target (build-path root "Fixture.app"))
@@ -114,5 +140,25 @@
       (check-equal? (file->string (build-path dir-target "version")) "directory")
       (check-false (pending-update-phase dir-target))
       (check-false (pending-update-phase (path->directory-path dir-target)))
+      ;; The directory recovery path uses the same persisted outcome.
+      (define dir-log (path-add-extension dir-target #".waybill-update" #"."))
+      (define dir-backup (path-add-extension dir-target #".waybill-dir-old" #"."))
+      (define dir-pending (path-add-extension dir-target #".waybill-dir-pending" #"."))
+      (make-directory dir-backup)
+      (display-to-file "old directory" (build-path dir-backup "version"))
+      (display-to-file "replace" dir-pending)
+      (display-to-file "waybill-update-v1 directory install\n" dir-log #:mode 'binary)
+      (check-exn #rx"not reconciled"
+                 (lambda ()
+                   (recover-journaled-update! dir-target #:quiesce approve #:reconcile reject)))
+      (check-equal? (file->bytes dir-log)
+                    #"waybill-update-v1 directory install recovered rolled-back\n")
+      (check-equal?
+       (recover-journaled-update! (path->directory-path dir-target) #:quiesce approve
+         #:reconcile (lambda (p phase result)
+                       (and (eq? phase 'install) (eq? result 'rolled-back)
+                            (equal? (file->string (build-path p "version")) "old directory"))))
+       'reconciled)
+      (check-false (file-exists? dir-log))
       (check-true (file-exists? lock)))
     (lambda () (delete-directory/files root))))

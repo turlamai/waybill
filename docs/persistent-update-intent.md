@@ -32,11 +32,22 @@ even when restart intent has not yet been published.
   once reconciliation is complete.
 
 Recovery returns 'clean, 'completed, or 'reconciled. A published done
-record means restart already approved and needs only journal cleanup.
+record means restart or reconciliation already approved and needs only
+journal cleanup.
 Otherwise recovery never replays stop or restart automatically. A
 rejected callback or failed recovery preserves the intent. Reconciliation
-may be invoked again after interruption and must be idempotent. The
-filesystem recovery result alone does not identify the surviving version.
+may be invoked again after interruption and must be idempotent.
+
+Once filesystem recovery returns, the journal atomically records its
+result before invoking reconciliation. Retries reuse the recorded result
+and still require quiescence. The public phase query retains the original
+phase. Successful reconciliation publishes done before journal deletion.
+If the process exits after filesystem recovery but before its result is
+published, the next attempt may report clean instead of rolled-back.
+The filesystem recovery result alone does not identify the surviving version;
+the product must verify actual installed identity and content on every
+reconciliation. Neither the phase nor recovery result is an authenticated
+release identifier.
 This is not a persistent supervisor or a drop-in replacement for Rivet's
 existing richer journal. Actual process-kill and consumer parity tests
 remain separate acceptance gates.

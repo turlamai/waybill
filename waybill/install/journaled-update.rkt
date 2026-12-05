@@ -12,8 +12,13 @@
 ;; The caller owns a trusted parent and coordinates external installers.
 ;; The log is an intent, not proof of a side effect.
 ;; Fixed bounded records avoid reading arbitrary serialized Racket objects.
-(define (encode kind phase)
-  (string->bytes/utf-8 (format "waybill-update-v1 ~a ~a\n" kind phase)))
+(struct intent (kind phase recovery) #:transparent)
+(define recovery-results '(clean rolled-back removed))
+(define (encode kind phase [recovery #f])
+  (string->bytes/utf-8
+   (if recovery
+       (format "waybill-update-v1 ~a ~a recovered ~a\n" kind phase recovery)
+       (format "waybill-update-v1 ~a ~a\n" kind phase))))
 (define (read-state target)
   (guard target)
   (define log (log-path target))
@@ -22,23 +27,27 @@
     [else
      (define data (call-with-input-file log (lambda (p) (read-bytes 81 p))))
      (or (for*/or ([kind (in-list '(file directory))]
-                   [phase (in-list '(stop install restart done))])
-           (and (equal? data (encode kind phase)) (cons kind phase)))
+
+                   [phase (in-list '(stop install restart done))]
+                   [result (in-list (if (eq? phase 'done) '(#f) (cons #f recovery-results)))])
+           (and (equal? data (encode kind phase result))
+                (intent kind phase result)))
          (error 'journaled-update "invalid lifecycle journal: ~a" log))]))
 (define (pending-update-phase destination)
-  (read-state (normal destination)))
+  (define state (read-state (normal destination)))
+  (and state (cons (intent-kind state) (intent-phase state))))
 (define (discard-temp! target)
   (guard target)
   (when (regular? (temp-path target))
     (delete-file (temp-path target))))
-(define (publish! target kind phase)
+(define (publish! target kind phase [result #f])
   (parameterize-break #f
     (guard target)
     ;; A previous interruption may leave a partial next record; the
     ;; published record remains authoritative.
     (discard-temp! target)
     (call-with-output-file (temp-path target)
-      (lambda (p) (write-bytes (encode kind phase) p) (void)))
+      (lambda (p) (write-bytes (encode kind phase result) p) (void)))
     (rename-file-or-directory (temp-path target) (log-path target) #t)))
 (define (clear! target)
   (parameterize-break #f
@@ -96,21 +105,34 @@
         [(not state)
          (discard-temp! target)
          'clean]
-        [(eq? (cdr state) 'done)
-         ;; Restart approved and completion was published; no callback replay.
+        [(eq? (intent-phase state) 'done)
+         ;; Restart or reconciliation approved and completion was published.
          (clear! target)
          'completed]
         [else
-         (define phase (cdr state))
+         (define phase (intent-phase state))
          (unless (eq? #t (quiesce target phase))
            (error 'recover-journaled-update! "application not confirmed quiescent"))
+
+         ;; Once recovery has been published, do not reinterpret an absent
+         ;; filesystem marker as a new 'clean result on reconciliation retry.
          (define result
-           (call-with-nested-install target
-             (lambda ()
-               (case (car state)
-                 [(file) (recover-file-install! target)]
-                 [(directory) (recover-directory-install! target)]))))
+           (or (intent-recovery state)
+               (let ([recovered
+                      (call-with-nested-install target
+                        (lambda ()
+                          (case (intent-kind state)
+                            [(file) (recover-file-install! target)]
+                            [(directory) (recover-directory-install! target)])))])
+                 (unless (memq recovered recovery-results)
+                   (error 'recover-journaled-update! "unexpected filesystem recovery result"))
+                 (publish! target (intent-kind state) phase recovered)
+                 recovered)))
          (unless (eq? #t (reconcile target phase result))
            (error 'recover-journaled-update! "surviving installation not reconciled"))
+
+         ;; Publish completion before removing the journal. A retry after
+         ;; this boundary performs cleanup without replaying callbacks.
+         (publish! target (intent-kind state) 'done)
          (clear! target)
          'reconciled])) #:allow-pending? #t))
