@@ -31,10 +31,21 @@
                  (dynamic-wind
                    void
                    (lambda ()
+                     (define request (read-bytes-line in 'any))
                      (let read-headers ()
                        (define line (read-bytes-line in 'any))
                        (unless (or (eof-object? line) (equal? line #"")) (read-headers)))
-                     (write-bytes #"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc" out)
+                     (cond
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /redirect " request))
+                        (write-bytes #"HTTP/1.1 302 Found\r\nLocation: /artifact\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)]
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /downgrade " request))
+                        (write-bytes #"HTTP/1.1 302 Found\r\nLocation: http://localhost/artifact\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)]
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /stall-headers " request))
+                        ;; TLS has completed and the full request was received.
+                        ;; Do not send any response headers; wait for cleanup.
+                        (sync never-evt)]
+                       [else
+                        (write-bytes #"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc" out)])
                      (flush-output out))
                    (lambda () (close-input-port in) (close-output-port out))))
                (loop)))))
@@ -65,6 +76,31 @@
                        (lambda () (download-cli "127.0.0.1" (p "server.pem"))))
             (check-equal? (file->bytes dest) #"previous")
             (download-cli "localhost" (p "server.pem"))
-            (check-equal? (file->bytes dest) #"abc"))
+            (check-equal? (file->bytes dest) #"abc")
+            ;; Explicit deadline exercises the connection worker on the
+            ;; successful TLS path, and again at each HTTPS redirect hop.
+            (define (bounded-download route [seconds 10])
+              (download-artifact! (format "https://localhost:~a/~a" port route) dest
+                                  #:size 3
+                                  #:sha256 "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+                                  #:maximum-bytes 3 #:connect-timeout-seconds seconds
+                                  #:stall-timeout-seconds 20 #:total-timeout-seconds 30
+                                  #:trusted-ca-file (p "server.pem")))
+            (display-to-file "previous" dest #:exists 'replace)
+            (check-equal? (bounded-download "artifact") dest)
+            (check-equal? (file->bytes dest) #"abc")
+            (display-to-file "previous" dest #:exists 'replace)
+            (check-equal? (bounded-download "redirect") dest)
+            (check-equal? (file->bytes dest) #"abc")
+            (display-to-file "previous" dest #:exists 'replace)
+            (check-exn #rx"HTTPS" (lambda () (bounded-download "downgrade")))
+            (check-equal? (file->bytes dest) #"previous")
+            (define before (directory-list root))
+            ;; The stall handler must be last: its server connection is
+            ;; intentionally held open until this fixture is torn down.
+            (check-exn #rx"connection/response header deadline exceeded"
+                       (lambda () (bounded-download "stall-headers" 2)))
+            (check-equal? (file->bytes dest) #"previous")
+            (check-equal? (directory-list root) before))
           (lambda () (kill-thread worker) (ssl-close listener))))
       (lambda () (delete-directory/files root)))))
