@@ -11,6 +11,8 @@ on:
   push:
     branches: [main]
     paths: ['.github/workflows/catalog-smoke.yml', 'info.rkt', 'waybill/**', 'waybill-cli/**']
+  pull_request:
+    paths: ['.github/workflows/catalog-smoke.yml']
   schedule:
     - cron: '43 4 * * *'
 
@@ -23,6 +25,8 @@ concurrency:
 
 jobs:
   catalog:
+    # Test only same-repository PRs in this no-checkout workflow.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: ${{ matrix.origin }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -30,7 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        origin: ${{ github.event_name == 'push' && fromJSON('["candidate","catalog"]') || (inputs.candidate_commit != '' && fromJSON('["candidate"]') || fromJSON('["catalog"]')) }}
+        origin: ${{ github.event_name == 'push' && fromJSON('["candidate","catalog"]') || ((github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.candidate_commit != '')) && fromJSON('["candidate"]') || fromJSON('["catalog"]')) }}
     steps:
       - uses: Bogdanp/setup-racket@2466913449df77df2bad149d1f2fc4e1ea4795dd # v1.15
         with:
@@ -40,12 +44,12 @@ jobs:
           version: "9.3"
       - name: Install from public catalog (no checkout or source pin)
         if: matrix.origin == 'catalog'
-        run: raco pkg install --auto --no-docs --catalog https://pkgs.racket-lang.org waybill
+        run: raco pkg install --scope user --auto --no-docs --catalog https://pkgs.racket-lang.org waybill
       - name: Install exact candidate revision (no checkout)
         if: matrix.origin == 'candidate'
         shell: bash
         env:
-          CANDIDATE_COMMIT: ${{ inputs.candidate_commit || github.sha }}
+          CANDIDATE_COMMIT: ${{ github.event.pull_request.head.sha || inputs.candidate_commit || github.sha }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -53,10 +57,10 @@ jobs:
             echo "candidate_commit must be a full 40-character hexadecimal commit SHA" >&2
             exit 1
           fi
-          raco pkg install --auto --no-docs --name waybill "https://github.com/$REPOSITORY.git#$CANDIDATE_COMMIT"
-          racket -e '(require pkg/lib) (define actual (pkg-info-checksum (hash-ref (installed-pkg-table) "waybill"))) (unless (and (string? actual) (string-ci=? actual (getenv "CANDIDATE_COMMIT"))) (error (quote candidate) "installed checksum does not match requested commit: ~a" actual))'
+          raco pkg install --scope user --auto --no-docs --name waybill "https://github.com/$REPOSITORY.git#$CANDIDATE_COMMIT"
+          racket -e '(require pkg/path) (define actual (pkg-info-checksum (hash-ref (read-pkgs-db (quote user)) "waybill"))) (unless (and (string? actual) (string-ci=? actual (getenv "CANDIDATE_COMMIT"))) (error (quote candidate) "installed checksum does not match requested commit: ~a" actual))'
       - name: Record installed package origin and checksum
-        run: raco pkg show waybill
+        run: raco pkg show --scope user waybill
       - name: Check consumer API
         run: >-
           racket -e '(require (only-in waybill verify-artifact! download-artifact!)

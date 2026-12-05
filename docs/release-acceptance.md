@@ -15,6 +15,10 @@ At the exact candidate commit:
   checksum, while separate catalog jobs check the public catalog origin.
   Manual dispatch accepts a full commit SHA for candidate-only checks or
   an empty input for catalog-only checks. Scheduled runs test the catalog.
+  Same-repository pull requests changing the workflow run candidate-only
+  checks against the PR head commit, before merge. Both origins install
+  into user scope without checking out the repository. The candidate
+  checksum is read from the documented package database API.
 - Pass native package qualification where applicable. DEB, RPM, NSIS,
   MSI, MSIX, DMG and PKG fixtures check artifacts, not installed products.
 - Verify README, manual, changelog, version and tag agree. Do not advertise
