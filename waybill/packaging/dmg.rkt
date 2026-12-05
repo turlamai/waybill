@@ -80,7 +80,9 @@
   (define rw (build-path scratch "writable.dmg"))
   (define mount (build-path scratch "mount"))
   (make-directory mount)
-  (unless (run hdiutil "create" "-fs" "HFS+" "-format" "UDRW"
+  ;; Empty images default to writable UDRW. hdiutil rejects -format
+  ;; unless -srcfolder or -srcdevice is supplied.
+  (unless (run hdiutil "create" "-fs" "HFS+"
                "-volname" volume-name "-size" (format "~am" mb) (path->string rw))
     (error 'build-dmg! "hdiutil writable image creation failed"))
   ;; If attach is interrupted, still attempt detach. Never recursively delete

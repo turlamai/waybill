@@ -32,6 +32,7 @@
                          (lambda () (recover-journaled-update! target #:quiesce approve #:reconcile approve)))
               (check-exn #rx"locked" (lambda () (install-file! source target)))
               (check-exn #rx"locked" (lambda () (recover-file-install! target)))
+              (check-exn #rx"locked" (lambda () (uninstall-file! target)))
               (check-false (pending-update-phase target))
               (check-equal? (file->string target) "old"))
             (lambda () (port-file-unlock port)))))
@@ -43,6 +44,7 @@
       (check-equal? (pending-update-phase target) '(file . stop))
       (check-exn #rx"unfinished lifecycle" (lambda () (install-file! source target)))
       (check-exn #rx"unfinished lifecycle" (lambda () (recover-file-install! target)))
+      (check-exn #rx"unfinished lifecycle" (lambda () (uninstall-file! target)))
       (check-exn #rx"unfinished lifecycle" (lambda () (apply-update approve approve approve)))
       (check-exn #rx"quiescent"
                  (lambda () (recover-journaled-update! target #:quiesce reject #:reconcile approve)))

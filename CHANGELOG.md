@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add recoverable single-file uninstallation with explicit commit state and shared installation locking.
 - Expose per-download explicit HTTPS CA trust in the CLI with mandatory hostname verification and TLS regression tests.
 
 ## 0.1

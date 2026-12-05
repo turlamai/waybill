@@ -1,7 +1,7 @@
 #lang racket/base
 (require racket/file racket/path
          (only-in "private/coordination.rkt" with-install-operation))
-(provide install-file! recover-file-install!)
+(provide install-file! recover-file-install! uninstall-file!)
 
 ;; Reserved sibling paths. Cooperating installers share a persistent lock
 ;; file; the caller must stop the application and authenticate the source.
@@ -14,6 +14,11 @@
 
 (define (marker-temp target)
   (path-add-extension target #".waybill-journal" #"."))
+
+;; A separate commit marker distinguishes an intentional removal from a
+;; lost installed file. Never infer permission to delete the only backup.
+(define (removed-marker target)
+  (path-add-extension target #".waybill-removed" #"."))
 
 (define (lock-path target)
   (path-add-extension target #".waybill-lock" #"."))
@@ -46,8 +51,16 @@
 (define (recover/locked! target)
   (define-values (staged backup pending) (paths target))
   (define journal (marker-temp target))
-  (check-paths! target staged backup pending journal)
+  (define removed (removed-marker target))
+  (check-paths! target staged backup pending journal removed)
   (cond
+    [(regular? removed)
+     (unless (and (equal? (file->string removed) "remove")
+                  (not (ormap present? (list target staged pending journal))))
+       (error 'recover-file-install! "invalid committed removal state"))
+     (remove-file! backup)
+     (remove-file! removed)
+     'removed]
     [(regular? pending)
      (define mode (file->string pending))
      (cond
@@ -55,6 +68,12 @@
         (cond [(regular? backup) (rename-file-or-directory backup target #t)]
               [(not (regular? target))
                (error 'recover-file-install! "previous installation is missing")])]
+       [(equal? mode "remove")
+        (when (or (present? staged) (present? journal)
+                  (equal? (regular? target) (regular? backup)))
+          (error 'recover-file-install! "invalid pending removal state"))
+        (when (regular? backup)
+          (rename-file-or-directory backup target))]
        [(equal? mode "fresh")
         (when (regular? backup)
           (error 'recover-file-install! "unexpected backup for fresh installation"))
@@ -92,17 +111,18 @@
 (define (install/locked! input target check health-check)
   (define-values (staged backup pending) (paths target))
   (define journal (marker-temp target))
+  (define removed (removed-marker target))
   (unless (regular? input)
     (raise-argument-error 'install-file! "existing regular source file" input))
-  (when (for/or ([p (in-list (list target staged backup pending journal))])
+  (when (for/or ([p (in-list (list target staged backup pending journal removed))])
           (or (equal? input p)
               (and (regular? p)
                    (equal? (file-or-directory-identity input)
                            (file-or-directory-identity p)))))
     (error 'install-file! "source must not alias transaction paths"))
   (make-parent-directory* target)
-  (check-paths! target staged backup pending journal)
-  (when (or (present? staged) (present? backup) (present? pending) (present? journal))
+  (check-paths! target staged backup pending journal removed)
+  (when (ormap present? (list staged backup pending journal removed))
     (error 'install-file! "unfinished transaction; recover before installation"))
   (with-handlers ([(lambda (_) #t)
                    (lambda (failure)
@@ -126,3 +146,36 @@
     (parameterize-break #f (delete-file pending)))
   (remove-file! backup)
   target)
+
+;; Only caller-owned, unmanaged single-file installations are supported.
+;; Native package managers retain ownership of their uninstall workflows.
+;; Caller stops the application and supplies a trusted parent directory.
+(define (uninstall-file! destination #:check [check (lambda (_) #t)])
+  (define target (simplify-path (path->complete-path destination)))
+  (with-install-lock target
+    (lambda ()
+      (define-values (staged backup pending) (paths target))
+      (define journal (marker-temp target))
+      (define removed (removed-marker target))
+      (check-paths! target staged backup pending journal removed)
+      (when (ormap present? (list staged backup pending journal removed))
+        (error 'uninstall-file! "unfinished transaction; recover before removal"))
+      (cond
+        [(not (regular? target)) 'absent]
+        [else
+         (unless (eq? #t (check target))
+           (error 'uninstall-file! "installed file rejected for removal"))
+         (with-handlers ([(lambda (_) #t)
+                          (lambda (failure)
+                            (parameterize-break #f (recover/locked! target))
+                            (raise failure))])
+           (parameterize-break #f
+             (display-to-file "remove" journal)
+             (rename-file-or-directory journal pending))
+           (rename-file-or-directory target backup)
+           ;; Commit by renaming the intent marker, before deleting the backup.
+           (parameterize-break #f (rename-file-or-directory pending removed)))
+         ;; Postcommit cleanup can be retried using recover-file-install!.
+         (remove-file! backup)
+         (remove-file! removed)
+         'removed]))))

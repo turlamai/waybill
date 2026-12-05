@@ -9,7 +9,7 @@ The reserved sibling paths `.waybill-update` and `.waybill-update-next`
 hold a bounded versioned record published by same-directory rename.
 The existing persistent sibling `.waybill-lock` is held for the full
 journaled apply or recovery operation, including callbacks. All Waybill
-file/directory installation, recovery, directory removal and synchronous
+file/directory installation, recovery, file/directory removal and synchronous
 update operations share that lock; competing operations fail immediately.
 Raw operations refuse an outstanding lifecycle journal. Never unlink the
 lock file. The caller must coordinate external installers, control a trusted
