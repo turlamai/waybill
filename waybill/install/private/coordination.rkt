@@ -1,6 +1,7 @@
 #lang racket/base
 (require racket/file racket/path)
 (provide normal present? regular? log-path temp-path guard
+         transaction-paths aliases?
          with-lifecycle-lock with-install-operation call-with-nested-install)
 
 ;; Internal shared coordination. Never unlink the advisory lock.
@@ -20,12 +21,16 @@
   (path-add-extension target #".waybill-lock" #"."))
 (define (journal-paths target)
   (list (log-path target) (temp-path target) (lock-path target)))
-(define (transaction-paths target)
-  (for/list ([suffix (in-list '(#".waybill-new" #".waybill-old"
-                                #".waybill-pending" #".waybill-journal" #".waybill-removed"
-                                #".waybill-dir-new" #".waybill-dir-old"
-                                #".waybill-dir-pending" #".waybill-dir-journal"
-                                #".waybill-dir-removed"))])
+(define (transaction-paths target [kind #f])
+  (define file-suffixes '(#".waybill-new" #".waybill-old"
+                          #".waybill-pending" #".waybill-journal" #".waybill-removed"))
+  (define directory-suffixes '(#".waybill-dir-new" #".waybill-dir-old"
+                               #".waybill-dir-pending" #".waybill-dir-journal"
+                               #".waybill-dir-removed"))
+  (for/list ([suffix (in-list (case kind
+                                 [(file) file-suffixes]
+                                 [(directory) directory-suffixes]
+                                 [else (append file-suffixes directory-suffixes)]))])
     (path-add-extension target suffix #".")))
 (define (guard-path p)
   (when (and (present? p) (not (regular? p)))
