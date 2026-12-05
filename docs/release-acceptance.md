@@ -1,0 +1,88 @@
+# Release and consumer acceptance
+
+Waybill package publication, native artifact qualification, and consumer
+adoption are separate gates. A passing source-package test must not be
+described as a completed product upgrade.
+
+## Source package gate
+
+At the exact candidate commit:
+
+- Pass all six Racket 9.0/9.3 Linux, macOS and Windows CI jobs.
+- Pass documentation rendering and dependency checks.
+- Pass the independent catalog consumer smoke workflow; distinguish the
+  catalog revision being tested from a source checkout of the candidate.
+- Pass native package qualification where applicable. DEB, RPM, NSIS,
+  MSI, MSIX, DMG and PKG fixtures check artifacts, not installed products.
+- Verify README, manual, changelog, version and tag agree. Do not advertise
+  capabilities still confined to unmerged pull requests.
+- Confirm the package catalog source and GitHub release resolve to the
+  intended revision. Record the tested commit, package version and links
+  to actual CI results before publishing.
+
+## Framework adoption baseline (2026-12-04)
+
+The inspected consumer revisions are:
+
+| Consumer | Revision | Existing ownership |
+| --- | --- | --- |
+| Glaze | `629cf39777a9aefdc89ec745051ae7637e36a7ce` | `glaze/update.rkt`, `glaze/private/windows-installer.rkt`, `glaze/private/linux-package.rkt` |
+| Rivet | `84f138947f1caa76c660feb924919c1c90f0d19c` | `rivet/distribution/updater.rkt`, `rivet-cli/installer.rkt`, `rivet-cli/linux-native-package.rkt` |
+
+Neither inspected package manifest declares a Waybill dependency, and
+both inspected updater modules still implement their own update logic.
+These observations establish a migration baseline, not evidence that
+another branch has or has not adopted Waybill.
+
+### First migration: artifact transfer
+
+1. In each consumer, pin the tested Waybill revision for integration CI.
+   Do not treat an unpinned catalog main branch as reproducible.
+2. Preserve existing public structures and caller-visible error behavior;
+   keep original-byte manifest verification and product trust policy in
+   the existing adapter until feed-format parity is demonstrated.
+3. Replace the bounded artifact-transfer implementation with Waybill
+   behind that adapter. Preserve Rivet progress reporting, connect/idle
+   deadlines and sibling-asset semantics; do not silently change accepted
+   URL policy, redirect handling, or error reporting. Preserve Glaze's
+   artifact-signature validation and reject a missing required signature.
+4. Exercise the original consumer regression suites and differential
+   fixtures: size mismatch, SHA-256 mismatch, signature rejection, stalled
+   input, cancellation, redirects, existing destination preservation and
+   successful publication.
+5. After parity, declare a compatible published Waybill version and
+   remove redundant implementation only in the consumer's reviewed PR.
+
+Relevant consumer fixtures include Glaze's
+`glaze-test/update-download-flow-test.rkt` and `glaze-test/update-test.rkt`,
+and Rivet's `rivet/tests/update-components.rkt` and
+`rivet/tests/platform-update-adapter.rkt`.
+
+### Packaging and installation
+
+Preserve existing package identifiers, MSI UpgradeCode, bundle identifiers,
+artifact naming and native installer update ownership. Frameworks continue
+to stage their runtime and generate product-specific manifests or scripts.
+Signed release metadata, credentials and channel/rollout policy remain
+caller-owned.
+
+Do not replace Rivet's persistent install journal with Waybill's synchronous
+lifecycle helper: the contracts differ. First demonstrate durable recovery
+parity for all previously supported interruption and rollback phases. Glaze
+must also retain its existing public install-plan behavior.
+
+For each supported product/platform pair, verify clean installation,
+upgrade from an actual previous release, process exit and restart,
+failed-health rollback, interrupted update recovery and uninstall where
+applicable. Native managed installers use their native update/uninstall
+mechanisms. Product-specific signing, notarization and runtime behavior
+require the appropriate credentials and platform test environments.
+
+## Release evidence
+
+For each gate record the candidate commit, platform, toolchain version,
+command or workflow link, and pass/fail result. Explicitly mark tests not
+run, skipped, or requiring credentials. Do not equate a queued check with
+success or publish a stable release on the strength of artifact inspection
+alone when installation compatibility remains part of the stated release
+contract.

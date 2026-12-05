@@ -26,6 +26,12 @@
     [(list "verify" path size digest)
      (verify-artifact! path (size-value size) digest)
      (displayln "Artifact verified.")]
+    [(list "download" url path size digest maximum
+           "--ca-file" ca-file)
+     (download-artifact! url path #:size (size-value size)
+                         #:sha256 digest #:maximum-bytes (size-value maximum)
+                         #:trusted-ca-file ca-file)
+     (displayln "Artifact downloaded and verified.")]
     [(list "download" url path size digest maximum)
      (download-artifact! url path #:size (size-value size)
                          #:sha256 digest #:maximum-bytes (size-value maximum))
@@ -81,7 +87,7 @@
      (displayln "Component PKG built.")]
     [(list (or "--help" "-h" "help"))
      (displayln "Usage: raco waybill verify FILE SIZE SHA256")
-     (displayln "       raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES")
+     (displayln "       raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES [--ca-file PEM_FILE]")
      (displayln "       raco waybill build-deb ROOT DESTINATION")
      (displayln "       raco waybill build-rpm ROOT SPEC DESTINATION")
      (displayln "       raco waybill build-appimage APPDIR DESTINATION")
@@ -96,6 +102,7 @@
      (displayln "       raco waybill build-archive ROOT DESTINATION FORMAT LAYOUT")
      (displayln "Archive formats: zip, tar.gz, tar.xz, tar.bz2; layouts: directory, contents.")
      (displayln "       raco waybill build-pkg ROOT DESTINATION IDENTIFIER VERSION INSTALL_LOCATION")
+     (displayln "An explicit CA PEM file replaces default roots for this download; hostname verification remains required.")
      (displayln "Supply size and digest from independently authenticated metadata.")
      (displayln "Native toolchains and trusted build inputs must be provisioned separately.")
      (displayln "NSIS scripts must use the WAYBILL_OUTPUT macro; MSI extensions must be preinstalled.")]

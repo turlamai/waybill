@@ -1,6 +1,6 @@
 #lang racket/base
 (require racket/file racket/path)
-(provide install-directory! recover-directory-install!)
+(provide install-directory! recover-directory-install! uninstall-directory!)
 
 ;; Caller authenticates and prepares a complete sibling directory on the
 ;; destination filesystem. No recursive copy: rename preserves bundle metadata,
@@ -23,6 +23,8 @@
           (suffix target #".waybill-dir-old")
           (suffix target #".waybill-dir-pending")
           (suffix target #".waybill-dir-journal")))
+(define (removed-marker target)
+  (suffix target #".waybill-dir-removed"))
 (define (with-lock target thunk)
   (define lock (suffix target #".waybill-lock"))
   (make-parent-directory* target)
@@ -32,13 +34,22 @@
       (unless (port-try-file-lock? port 'exclusive)
         (error 'directory-install "installation is locked"))
       (dynamic-wind void thunk (lambda () (port-file-unlock port))))))
-(define (check-paths target staged backup pending journal)
+(define (check-paths target staged backup pending journal removed)
   (for ([p (list target staged backup)]) (check-kind p dir?))
-  (for ([p (list pending journal)]) (check-kind p regular?)))
+  (for ([p (list pending journal removed)]) (check-kind p regular?)))
 (define (recover/locked! target)
   (define-values (staged backup pending journal) (paths target))
-  (check-paths target staged backup pending journal)
+  (define removed (removed-marker target))
+  (check-paths target staged backup pending journal removed)
   (cond
+    [(regular? removed)
+     (unless (and (equal? (file->string removed) "remove")
+                  (not (ormap present? (list target staged pending journal))))
+       (error 'directory-install "invalid committed removal state"))
+     ;; A partially deleted backup is still safe to clean after commit.
+     (remove-dir! backup)
+     (remove-file! removed)
+     'removed]
     [(regular? pending)
      (define mode (file->string pending))
      (cond
@@ -51,6 +62,12 @@
            (rename-file-or-directory backup target)]
           [(not (dir? target))
            (error 'directory-install "previous installation missing")])]
+       [(equal? mode "remove")
+        (when (or (present? staged) (present? journal)
+                  (equal? (dir? target) (dir? backup)))
+          (error 'directory-install "invalid pending removal state"))
+        (when (dir? backup)
+          (rename-file-or-directory backup target))]
        [(equal? mode "fresh")
         (when (present? backup)
           (error 'directory-install "unexpected backup for fresh install"))
@@ -69,7 +86,11 @@
      (remove-file! journal)
      'clean]))
 (define (normal p)
-  (simplify-path (path->complete-path p)))
+  (define result (simplify-path (path->complete-path p)))
+  (define-values (parent name _) (split-path result))
+  (unless (and (path? parent) (path? name))
+    (error 'directory-install "destination or source must name a non-root directory"))
+  (build-path parent name))
 (define (recover-directory-install! destination)
   (define target (normal destination))
   (with-lock target (lambda () (recover/locked! target))))
@@ -79,15 +100,22 @@
   (define input (normal source))
   (define target (normal destination))
   (define-values (staged backup pending journal) (paths target))
+  (define removed (removed-marker target))
   (unless (and (dir? input)
                (equal? (path-only input) (path-only target)))
     (error 'install-directory! "source must be a prepared sibling directory"))
-  (when (member input (list target staged backup pending journal))
-    (error 'install-directory! "source aliases transaction path"))
   (with-lock target
     (lambda ()
-      (check-paths target staged backup pending journal)
-      (when (ormap present? (list staged backup pending journal))
+      (check-paths target staged backup pending journal removed)
+      ;; Different path spellings can refer to the same directory on
+      ;; case-insensitive filesystems. Reject aliases before moving anything.
+      (when (for/or ([p (in-list (list target staged backup pending journal removed))])
+              (or (equal? input p)
+                  (and (dir? p)
+                       (equal? (file-or-directory-identity input)
+                               (file-or-directory-identity p)))))
+        (error 'install-directory! "source aliases transaction path"))
+      (when (ormap present? (list staged backup pending journal removed))
         (error 'install-directory! "unfinished transaction; recover first"))
       (unless (eq? #t (check input))
         (error 'install-directory! "prepared directory rejected"))
@@ -108,3 +136,36 @@
         (parameterize-break #f (delete-file pending)))
       (remove-dir! backup)))
   destination)
+
+;; Recursive removal is only for an explicitly authorized, unmanaged
+;; installation directory, not user data or a package-manager-owned tree.
+;; The caller stops the app and controls the parent and directory contents.
+(define (uninstall-directory! destination #:check check)
+  (unless (and (procedure? check) (procedure-arity-includes? check 1))
+    (raise-argument-error 'uninstall-directory! "procedure accepting one argument" check))
+  (define target (normal destination))
+  (with-lock target
+    (lambda ()
+      (define-values (staged backup pending journal) (paths target))
+      (define removed (removed-marker target))
+      (check-paths target staged backup pending journal removed)
+      (when (ormap present? (list staged backup pending journal removed))
+        (error 'uninstall-directory! "unfinished transaction; recover before removal"))
+      (cond
+        [(not (dir? target)) 'absent]
+        [else
+         (unless (eq? #t (check target))
+           (error 'uninstall-directory! "installed directory rejected for removal"))
+         (with-handlers ([(lambda (_) #t)
+                          (lambda (failure)
+                            (parameterize-break #f (recover/locked! target))
+                            (raise failure))])
+           (parameterize-break #f
+             (display-to-file "remove" journal)
+             (rename-file-or-directory journal pending))
+           (rename-file-or-directory target backup)
+           (parameterize-break #f (rename-file-or-directory pending removed)))
+         ;; Commit is irrevocable; recovery retries any interrupted cleanup.
+         (remove-dir! backup)
+         (remove-file! removed)
+         'removed]))))
