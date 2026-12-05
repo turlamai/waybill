@@ -4,13 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       candidate_commit:
-        description: 'Optional full commit SHA for an isolated candidate installation; empty tests the public catalog'
+        description: 'Optional full commit SHA for an isolated candidate installation; empty tests the public catalog on manual runs'
         required: false
         type: string
         default: ''
   push:
     branches: [main]
     paths: ['.github/workflows/catalog-smoke.yml', 'info.rkt', 'waybill/**', 'waybill-cli/**']
+  pull_request:
+    paths: ['.github/workflows/catalog-smoke.yml']
   schedule:
     - cron: '43 4 * * *'
 
@@ -18,17 +20,21 @@ permissions:
   contents: read
 
 concurrency:
-  group: catalog-consumer-smoke-${{ github.ref }}
+  group: catalog-consumer-smoke-${{ github.event_name }}-${{ github.ref }}-${{ inputs.candidate_commit || 'default' }}
   cancel-in-progress: true
 
 jobs:
   catalog:
+    # Test only same-repository PRs in this no-checkout workflow.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    name: ${{ matrix.origin }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+        origin: ${{ github.event_name == 'push' && fromJSON('["candidate","catalog"]') || ((github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.candidate_commit != '')) && fromJSON('["candidate"]') || fromJSON('["catalog"]')) }}
     steps:
       - uses: Bogdanp/setup-racket@2466913449df77df2bad149d1f2fc4e1ea4795dd # v1.15
         with:
@@ -37,13 +43,13 @@ jobs:
           variant: CS
           version: "9.3"
       - name: Install from public catalog (no checkout or source pin)
-        if: inputs.candidate_commit == ''
-        run: raco pkg install --auto --no-docs --catalog https://pkgs.racket-lang.org waybill
+        if: matrix.origin == 'catalog'
+        run: raco pkg install --scope user --auto --no-docs --catalog https://pkgs.racket-lang.org waybill
       - name: Install exact candidate revision (no checkout)
-        if: inputs.candidate_commit != ''
+        if: matrix.origin == 'candidate'
         shell: bash
         env:
-          CANDIDATE_COMMIT: ${{ inputs.candidate_commit }}
+          CANDIDATE_COMMIT: ${{ github.event.pull_request.head.sha || inputs.candidate_commit || github.sha }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -51,9 +57,10 @@ jobs:
             echo "candidate_commit must be a full 40-character hexadecimal commit SHA" >&2
             exit 1
           fi
-          raco pkg install --auto --no-docs --name waybill "https://github.com/$REPOSITORY.git#$CANDIDATE_COMMIT"
+          raco pkg install --scope user --auto --no-docs --name waybill "https://github.com/$REPOSITORY.git#$CANDIDATE_COMMIT"
+          racket -e '(require pkg/path) (define actual (pkg-info-checksum (hash-ref (read-pkgs-db (quote user)) "waybill"))) (unless (and (string? actual) (string-ci=? actual (getenv "CANDIDATE_COMMIT"))) (error (quote candidate) "installed checksum does not match requested commit: ~a" actual))'
       - name: Record installed package origin and checksum
-        run: raco pkg show waybill
+        run: raco pkg show --scope user waybill
       - name: Check consumer API
         run: >-
           racket -e '(require (only-in waybill verify-artifact! download-artifact!)
@@ -73,10 +80,11 @@ jobs:
           (only-in waybill/selection update-eligible? select-artifact)
           (only-in waybill/manifest/ed25519 verify-ed25519-envelope)
           (only-in waybill/manifest/envelope write-signed-envelope verify-signed-envelope)
-          (only-in waybill/install/transaction install-file! recover-file-install!)
+          (only-in waybill/install/transaction install-file! recover-file-install! uninstall-file!)
           (only-in waybill/install/directory install-directory! recover-directory-install! uninstall-directory!)
           (only-in waybill/install/process run-health-check!)
           (only-in waybill/install/update apply-file-update! apply-directory-update!)
+          (only-in waybill/install/journaled-update apply-journaled-file-update! apply-journaled-directory-update! pending-update-phase recover-journaled-update!)
           (only-in waybill/packaging/reproducible-tar tar-directory->bytes gzip-archive-bytes)
           (only-in waybill/packaging/msix build-msix! build-msix-bundle!))'
       - name: Check installed CLI

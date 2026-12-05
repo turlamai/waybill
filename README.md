@@ -6,9 +6,9 @@ Waybill is a framework-neutral Racket library and CLI for packaging, signing and
 
 ## Status
 
-The 0.1 source baseline includes nine native package builders, GPG, Windows Authenticode and macOS signing orchestration, Ed25519 release-envelope verification, update selection, bounded HTTPS artifact transfer and recoverable single-file installation. Rivet and Glaze integrations are in progress. Native tools must be installed separately; automated library tests do not imply certification of all installer or signing workflows.
+The current source includes native package and archive builders, signing orchestration, authenticated release-envelope verification, update selection, bounded HTTPS transfer and recoverable file/directory installation and removal. Journaled updates coordinate shutdown, health checks, restart and explicit recovery. Rivet and Glaze are integration targets; consumer migration is not yet qualified. Native tools and credentials are supplied by callers.
 
-See the [architecture](docs/architecture.md) for the first implementation scope and how the two frameworks will integrate.
+See the [architecture](docs/architecture.md) and [release acceptance gates](docs/release-acceptance.md).
 
 ## Install
 
@@ -20,17 +20,25 @@ raco pkg install waybill
 
 ## Packaging and CLI
 
-Native builders operate on caller-prepared payloads or manifests: DEB, RPM, AppImage, Flatpak, Snap, MSI, NSIS, DMG and component PKG. Frameworks retain runtime staging and application metadata; native package managers retain managed update ownership.
+Native builders operate on caller-prepared payloads or manifests: DEB, RPM, AppImage, Flatpak, Snap, Pacman, MSI, NSIS, MSIX, MSIX bundles, DMG and component PKG, plus portable archives. Frameworks retain runtime staging and application metadata; native package managers retain managed update ownership.
 
-`raco waybill --help` lists verification, download and all nine native package construction commands. The corresponding library APIs live under `waybill/packaging/`.
+`raco waybill --help` lists verification, download and all 13 packaging and archive construction commands. The corresponding library APIs live under `waybill/packaging/`.
 
 ## API
 
-`download-artifact!` fetches an artifact over HTTPS; `receive-artifact!` consumes a caller-owned input port; `verify-artifact!` checks an existing file. Callers authenticate metadata (using `waybill/manifest/ed25519` where compatible) and supply the size, SHA-256 and optional signature validation callback. Returning `#f` or raising rejects the artifact. The destination is replaced only after validation. For private HTTPS endpoints, pass `#:trusted-ca-file` to the library or append `--ca-file PEM_FILE` to `raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES`. The explicit PEM roots replace the default trust roots for that download; certificate and hostname verification remain mandatory. The `waybill/install/transaction` module provides recoverable single-file replacement; application-directory replacement and restart remain caller responsibilities.
+`download-artifact!` fetches an artifact over HTTPS; `receive-artifact!` consumes a caller-owned input port; `verify-artifact!` checks an existing file. Callers authenticate metadata (using `waybill/manifest/ed25519` where compatible) and supply the size, SHA-256 and optional signature validation callback. Returning `#f` or raising rejects the artifact. The destination is replaced only after validation. For private HTTPS endpoints, pass `#:trusted-ca-file` to the library or append `--ca-file PEM_FILE` to `raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES`. The explicit PEM roots replace the default trust roots for that download; certificate and hostname verification remain mandatory. See `waybill/channel` and `waybill/selection` for release eligibility and artifact selection. The caller authenticates feed metadata before selection.
 
-### Unmanaged single-file installation and removal
+### Unmanaged installation and updates
 
-Use `waybill/install/transaction` for `install-file!`, `uninstall-file!` and `recover-file-install!`. Stop the application first and use a trusted parent directory. Removal returns `'removed` or `'absent`; recovery restores an uncommitted removal or completes committed cleanup. Native package managers own their uninstall operations. These transactions handle process interruption, not power-loss durability.
+| Module | Entry points |
+| --- | --- |
+| `waybill/install/transaction` | `install-file!`, `uninstall-file!`, `recover-file-install!` |
+| `waybill/install/directory` | `install-directory!`, `uninstall-directory!`, `recover-directory-install!` |
+| `waybill/install/process` | `run-health-check!` |
+| `waybill/install/update` | `apply-file-update!`, `apply-directory-update!` |
+| `waybill/install/journaled-update` | `apply-journaled-file-update!`, `apply-journaled-directory-update!`, `pending-update-phase`, `recover-journaled-update!` |
+
+The caller owns trust, process control, authenticated version checks and a trusted parent directory. Directory installs consume a prepared sibling directory. All cooperating operations share a persistent lock; recover unfinished journaled updates before invoking raw installers. Native package managers retain update and uninstall ownership. See [health probes](docs/process-health-check.md), [lifecycle orchestration](docs/update-lifecycle.md) and [persistent recovery](docs/persistent-update-intent.md). These transactions handle process interruption, not power-loss durability.
 
 ## Develop from source
 
@@ -42,7 +50,7 @@ raco test -p waybill
 raco setup --doc-index --check-pkg-deps --pkgs waybill
 ```
 
-CI checks artifact transfer on Linux, macOS, and Windows with Racket 9.0 and 9.3. See [Contributing](CONTRIBUTING.md) and the [security policy](SECURITY.md) for reporting paths.
+CI tests Linux, macOS and Windows with Racket 9.0 and 9.3. Real DEB, RPM, NSIS, MSI, MSIX, DMG and PKG artifact fixtures supplement library tests. Artifact inspection is not proof of installed-product upgrade, signing or notarization compatibility. See [Contributing](CONTRIBUTING.md) and the [security policy](SECURITY.md) for reporting paths.
 
 ## License
 
