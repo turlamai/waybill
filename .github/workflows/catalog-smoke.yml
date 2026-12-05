@@ -2,6 +2,12 @@ name: Catalog consumer smoke
 
 on:
   workflow_dispatch:
+    inputs:
+      candidate_commit:
+        description: 'Optional full commit SHA for an isolated candidate installation; empty tests the public catalog'
+        required: false
+        type: string
+        default: ''
   push:
     branches: [main]
     paths: ['.github/workflows/catalog-smoke.yml', 'info.rkt', 'waybill/**', 'waybill-cli/**']
@@ -31,7 +37,23 @@ jobs:
           variant: CS
           version: "9.3"
       - name: Install from public catalog (no checkout or source pin)
+        if: inputs.candidate_commit == ''
         run: raco pkg install --auto --no-docs --catalog https://pkgs.racket-lang.org waybill
+      - name: Install exact candidate revision (no checkout)
+        if: inputs.candidate_commit != ''
+        shell: bash
+        env:
+          CANDIDATE_COMMIT: ${{ inputs.candidate_commit }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$CANDIDATE_COMMIT" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "candidate_commit must be a full 40-character hexadecimal commit SHA" >&2
+            exit 1
+          fi
+          raco pkg install --auto --no-docs --name waybill "https://github.com/$REPOSITORY.git#$CANDIDATE_COMMIT"
+      - name: Record installed package origin and checksum
+        run: raco pkg show waybill
       - name: Check consumer API
         run: >-
           racket -e '(require (only-in waybill verify-artifact! download-artifact!)
@@ -44,9 +66,17 @@ jobs:
           (only-in waybill/packaging/appimage build-appimage!)
           (only-in waybill/packaging/msi build-msi!)
           (only-in waybill/packaging/nsis build-nsis!)
+          (only-in waybill/packaging/snap build-snap!)
+          (only-in waybill/packaging/pkg build-pkg!)
+          (only-in waybill/packaging/pacman build-pacman!)
+          (only-in waybill/channel channel-accepts-version?)
+          (only-in waybill/selection update-eligible? select-artifact)
+          (only-in waybill/manifest/ed25519 verify-ed25519-envelope)
           (only-in waybill/manifest/envelope write-signed-envelope verify-signed-envelope)
           (only-in waybill/install/transaction install-file! recover-file-install!)
-          (only-in waybill/install/directory install-directory! recover-directory-install!)
+          (only-in waybill/install/directory install-directory! recover-directory-install! uninstall-directory!)
+          (only-in waybill/install/process run-health-check!)
+          (only-in waybill/install/update apply-file-update! apply-directory-update!)
           (only-in waybill/packaging/reproducible-tar tar-directory->bytes gzip-archive-bytes)
           (only-in waybill/packaging/msix build-msix! build-msix-bundle!))'
       - name: Check installed CLI
@@ -54,8 +84,8 @@ jobs:
         run: |
           help="$(raco waybill --help)"
           printf '%s\n' "$help"
-          for command in build-archive build-msix build-msix-bundle; do
+          for command in build-deb build-rpm build-appimage build-flatpak build-snap build-msi build-nsis build-dmg build-pacman build-msix build-msix-bundle build-archive build-pkg; do
             grep -F "raco waybill $command " <<< "$help"
           done
-      - name: Test published package
+      - name: Test installed package
         run: raco test -p waybill
