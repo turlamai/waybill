@@ -26,7 +26,9 @@
                (set! calls (append calls (list command)))
                (cond
                  [(equal? command "create")
-                  (check-not-false (member "UDRW" args))
+                  (check-false (member "-format" args))
+                  (check-not-false (member "-size" args))
+                  (check-not-false (member "HFS+" args))
                   (display-to-file "rw" (car (reverse args))) #t]
                  [(equal? command "attach")
                   (check-not-false (member "-mountpoint" args)) #t]
