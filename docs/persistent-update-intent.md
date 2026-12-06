@@ -18,6 +18,12 @@ must not reenter apply or recovery. Phase queries are read-only snapshots,
 not authorization to perform a competing operation. The protocol handles process interruption, not
 power-loss durability or hostile filesystem writers.
 
+Before invoking stop, the journaled API requires a valid source and target
+kind, no alias between them, a sibling source for directory replacement,
+and no outstanding raw file or directory transaction or orphan next record.
+Invalid requests do not invoke application callbacks. These checks run
+again after stop succeeds, before publishing install intent.
+
 `pending-update-phase` returns false or a pair of the installation kind
 and phase: stop, install, restart, or done. An intent is not proof that an
 external callback completed. In particular, install may have committed
@@ -34,7 +40,13 @@ even when restart intent has not yet been published.
 Recovery returns 'clean, 'completed, or 'reconciled. A published done
 record means restart or reconciliation already approved and needs only
 journal cleanup.
-Otherwise recovery never replays stop or restart automatically. A
+Otherwise recovery never replays stop or restart automatically. Only an
+unreconciled install phase may invoke raw filesystem recovery. A removal
+marker, opposite-kind transaction, or raw transaction outside that phase
+is rejected without changing the installation or clearing its journal.
+Unexpected conflicting states require operator inspection; do not manually
+delete transaction markers to force progress. Stop and restart phases
+with no raw transaction report clean to reconciliation. A
 rejected callback or failed recovery preserves the intent. Reconciliation
 may be invoked again after interruption and must be idempotent.
 

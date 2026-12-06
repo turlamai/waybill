@@ -56,20 +56,63 @@
 (define (callback! who p n)
   (unless (and (procedure? p) (procedure-arity-includes? p n))
     (raise-argument-error who (format "procedure accepting ~a arguments" n) p)))
+;; Only a new, clean installation may own a newly published lifecycle.
+;; The installer repeats its own checks under the same lock after stop.
+(define (require-clean! who paths)
+  (when (ormap present? paths)
+    (error who "unfinished or conflicting filesystem transaction; inspect and recover before proceeding")))
+(define (directory-installation? p)
+  (and (directory-exists? p) (not (link-exists? p))))
+(define (preflight! who kind input target)
+  (require-clean! who (transaction-paths target))
+  (define valid? (if (eq? kind 'file) regular? directory-installation?))
+  (unless (valid? input)
+    (error who "source must be an existing installation of the requested kind"))
+  (when (and (present? target) (not (valid? target)))
+    (error who "destination has the wrong installation kind"))
+  (when (aliases? input target)
+    (error who "source must not alias destination"))
+  (when (and (eq? kind 'directory)
+             (not (equal? (path-only input) (path-only target))))
+    (error who "source must be a prepared sibling directory")))
+;; The lifecycle never owns a removal or an opposite-kind transaction.
+;; Outside install, the underlying installer has not started or has
+;; already returned. Do not recover arbitrary conflicting raw markers.
+(define (check-recovery-state! target state)
+  (define who 'recover-journaled-update!)
+  (define kind (intent-kind state))
+  (define phase (intent-phase state))
+  (cond
+    [(and (eq? phase 'install) (not (intent-recovery state)))
+     (require-clean! who (transaction-paths target (if (eq? kind 'file) 'directory 'file)))
+     (define pending (path-add-extension target
+                       (if (eq? kind 'file) #".waybill-pending" #".waybill-dir-pending") #"."))
+     (define removed (path-add-extension target
+                       (if (eq? kind 'file) #".waybill-removed" #".waybill-dir-removed") #"."))
+     (when (or (present? removed)
+               (and (present? pending)
+                    (or (not (regular? pending))
+                        (not (member (call-with-input-file pending (lambda (p) (read-bytes 8 p))) '(#"replace" #"fresh"))))))
+       (error who "conflicting filesystem transaction; lifecycle cannot recover removal or unknown marker"))]
+    [else (require-clean! who (transaction-paths target))]))
+
 (define (apply! who kind updater source destination stop check health restart)
   (for ([p (in-list (list stop check health restart))]) (callback! who p 1))
   (define input (normal source))
   (define target (normal destination))
   (with-lifecycle-lock target
     (lambda ()
-      (when (read-state target)
+      (when (or (read-state target) (present? (temp-path target)))
         (error who "unfinished lifecycle; recover before starting another update"))
+      (preflight! who kind input target)
       (publish! target kind 'stop)
       ;; Publish the next phase before its first externally visible side effect.
       (apply-update! who updater input target
                (lambda (p)
                         (define approved (stop p))
-                        (when (eq? approved #t) (publish! target kind 'install))
+                        (when (eq? approved #t)
+                          (preflight! who kind input target)
+                          (publish! target kind 'install))
                         approved)
                (lambda (p)
                            (publish! target kind 'restart)
@@ -106,25 +149,30 @@
          (discard-temp! target)
          'clean]
         [(eq? (intent-phase state) 'done)
+         (check-recovery-state! target state)
          ;; Restart or reconciliation approved and completion was published.
          (clear! target)
          'completed]
         [else
          (define phase (intent-phase state))
+         (check-recovery-state! target state)
          (unless (eq? #t (quiesce target phase))
            (error 'recover-journaled-update! "application not confirmed quiescent"))
+         (check-recovery-state! target state)
 
          ;; Once recovery has been published, do not reinterpret an absent
          ;; filesystem marker as a new 'clean result on reconciliation retry.
          (define result
            (or (intent-recovery state)
                (let ([recovered
-                      (call-with-nested-install target
-                        (lambda ()
-                          (case (intent-kind state)
-                            [(file) (recover-file-install! target)]
-                            [(directory) (recover-directory-install! target)])))])
-                 (unless (memq recovered recovery-results)
+                      (if (eq? phase 'install)
+                          (call-with-nested-install target
+                            (lambda ()
+                              (case (intent-kind state)
+                                [(file) (recover-file-install! target)]
+                                [(directory) (recover-directory-install! target)])))
+                          'clean)])
+                 (unless (memq recovered '(clean rolled-back))
                    (error 'recover-journaled-update! "unexpected filesystem recovery result"))
                  (publish! target (intent-kind state) phase recovered)
                  recovered)))
