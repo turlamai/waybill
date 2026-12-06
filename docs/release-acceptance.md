@@ -106,3 +106,31 @@ After the exact final commit is qualified, create a release tag pointing to
 that commit, verify the catalog's actual revision and record the release URL.
 Do not claim Glaze/Rivet migration or real product installation/upgrade
 qualification on the strength of these source-package checks.
+
+## Automatic source releases
+
+The Release workflow runs on main pushes changing package or release
+metadata, daily retries, and explicit main-only dispatch. A read-only
+preflight validates the canonical package version, SemVer release version,
+changelog section and existing tag/release status. An existing published
+version is never retagged. A tag without a release is resumable only at
+its exact original commit.
+
+For a new version the workflow invokes the same reusable source CI,
+Windows native qualification, and independent catalog/candidate jobs.
+The release-specific catalog jobs require the installed package checksum
+also to equal the candidate SHA. If the catalog is stale the release gate
+fails closed; the next scheduled run retries against main. No catalog
+credentials or source registration changes are needed for the existing
+catalog source; verify its actual checksum rather than assuming freshness.
+
+Only after all called workflows succeed does a separate job with
+contents-write permission create an annotated tag and GitHub source release
+at the tested commit. It rechecks main has not advanced, refuses tag
+collisions, and never overwrites a published release. The release notes
+include the tested commit and workflow URL. No application installer
+assets or consumer compatibility claims are implied. The source archives
+provided by GitHub are the release artifacts; the package catalog remains
+an independently verified distribution origin. Pull requests validate
+release metadata without publication. Rerun or dispatch is a recovery
+option, not a normal manual tagging requirement.

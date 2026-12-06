@@ -1,0 +1,133 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: ['info.rkt', 'CHANGELOG.md', '.github/workflows/release.yml', 'scripts/release-metadata.py']
+  pull_request:
+    paths: ['info.rkt', 'CHANGELOG.md', '.github/workflows/release.yml', 'scripts/release-metadata.py']
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: waybill-source-release-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'main' }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      publish: ${{ steps.plan.outputs.publish }}
+      version: ${{ steps.metadata.outputs.version }}
+      tag: ${{ steps.metadata.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate release metadata and its regression tests
+        id: metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/release-metadata.py --test
+          python3 scripts/release-metadata.py --outputs "$GITHUB_OUTPUT"
+      - name: Decide whether a new release is needed
+        id: plan
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.metadata.outputs.tag }}
+        run: |
+          set -euo pipefail
+          remote=$(git ls-remote --tags origin "refs/tags/$TAG")
+          if [[ -n "$remote" ]]; then
+            git fetch origin "refs/tags/$TAG:refs/release-check/$TAG"
+            target=$(git rev-parse "refs/release-check/$TAG^{}")
+            if [[ "$(git cat-file -t "refs/release-check/$TAG")" != tag ]]; then
+              echo "Existing release tag must be annotated" >&2
+              exit 1
+            fi
+            if gh release view "$TAG" --json isDraft,isPrerelease,tagName --jq '.isDraft == false and .isPrerelease == false' | grep -qx true; then
+              git merge-base --is-ancestor "$target" "$GITHUB_SHA"
+              echo "Version $TAG already published; leaving it unchanged."
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if [[ "$target" != "$GITHUB_SHA" ]]; then
+              echo "Unpublished tag points at a different commit" >&2
+              exit 1
+            fi
+          fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
+  source-ci:
+    needs: prepare
+    if: needs.prepare.outputs.publish == 'true'
+    uses: ./.github/workflows/ci.yml
+
+  native-windows:
+    needs: prepare
+    if: needs.prepare.outputs.publish == 'true'
+    uses: ./.github/workflows/windows-native.yml
+    with:
+      release_gate: true
+
+  installed-package:
+    needs: prepare
+    if: needs.prepare.outputs.publish == 'true'
+    uses: ./.github/workflows/catalog-smoke.yml
+    with:
+      release_gate: true
+
+  publish:
+    needs: [prepare, source-ci, native-windows, installed-package]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Publish the exact qualified source revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" == "v$VERSION" && "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          current=$(git ls-remote origin refs/heads/main | cut -f1)
+          [[ "$current" == "$GITHUB_SHA" ]] || { echo "main advanced during qualification; retry current main" >&2; exit 1; }
+          notes="$RUNNER_TEMP/waybill-release-notes.md"
+          python3 scripts/release-metadata.py --notes "$notes"
+          printf '\nQualified commit: %s\n\n[Source, native and independent installation checks](%s/%s/actions/runs/%s).\n' \
+            "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> "$notes"
+          remote=$(git ls-remote --tags origin "refs/tags/$TAG")
+          if [[ -n "$remote" ]]; then
+            git fetch origin "refs/tags/$TAG:refs/release-check/$TAG"
+            [[ "$(git cat-file -t "refs/release-check/$TAG")" == tag ]]
+            [[ "$(git rev-parse "refs/release-check/$TAG^{}")" == "$GITHUB_SHA" ]]
+            if gh release view "$TAG" --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease == false' | grep -qx true; then
+              echo "Release already published at this revision"
+              exit 0
+            fi
+          else
+            git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+              tag -a "$TAG" "$GITHUB_SHA" -m "Waybill $VERSION"
+            git push origin "refs/tags/$TAG:refs/tags/$TAG"
+          fi
+          gh release create "$TAG" --verify-tag --title "Waybill $VERSION" --notes-file "$notes"
+          gh release view "$TAG" --json url,tagName,isDraft,isPrerelease

@@ -6,13 +6,13 @@ Waybill is a framework-neutral Racket library and CLI for packaging, signing and
 
 ## Status
 
-The 0.2 candidate source includes native package and archive builders, signing orchestration, authenticated release-envelope verification, update selection, bounded HTTPS transfer and recoverable file/directory installation and removal. Journaled updates coordinate shutdown, health checks, restart and explicit recovery. Rivet and Glaze are integration targets; consumer migration is not yet qualified. Native tools and credentials are supplied by callers.
+The current source includes native package and archive builders, signing orchestration, authenticated release-envelope verification, update selection, bounded HTTPS transfer and recoverable file/directory installation and removal. Journaled updates coordinate shutdown, health checks, restart and explicit recovery. Rivet and Glaze are integration targets; consumer migration is not yet qualified. Native tools and credentials are supplied by callers.
 
 See the [architecture](docs/architecture.md) and [release acceptance gates](docs/release-acceptance.md).
 
 ## Install
 
-Install from the catalog (check the installed revision before relying on candidate-only features):
+Install from the catalog (check the installed revision before relying on newly merged features):
 
 ```sh
 raco pkg install waybill

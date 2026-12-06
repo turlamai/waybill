@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 0.2 (release candidate)
+## 0.2
 
 - Add MSIX, MSIX bundles, Pacman and portable archive construction, with CLI entry points and sized DMG support.
 - Bound signed release envelopes before decoding.
@@ -13,6 +13,7 @@
 - Exercise the combined signed-update flow from manifest authentication and selection through artifact validation, rollback and restart reconciliation.
 - Qualify native DEB, RPM, NSIS, MSI, MSIX, DMG and PKG artifacts; correct empty writable DMG creation on macOS.
 - Extend independent consumer checks with pinned candidate installation and all current packaging commands.
+- Automate version-triggered source releases behind cross-platform source, native and exact-revision catalog qualification.
 - Document consumer migration and release acceptance gates; product-level adoption and signed upgrade qualification remain outstanding.
 - Add recoverable single-file uninstallation with explicit commit state and shared installation locking.
 - Expose per-download explicit HTTPS CA trust in the CLI with mandatory hostname verification and TLS regression tests.
