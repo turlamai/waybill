@@ -15,7 +15,7 @@ At the exact candidate commit:
   checksum, while separate catalog jobs check the public catalog origin.
   Manual dispatch accepts a full commit SHA for candidate-only checks or
   an empty input for catalog-only checks. Scheduled runs test the catalog.
-  Same-repository pull requests changing the workflow run candidate-only
+  Same-repository pull requests changing the workflow or package version run candidate-only
   checks against the PR head commit, before merge. Both origins install
   into user scope without checking out the repository. The candidate
   checksum is read from the documented package database API.
@@ -93,3 +93,16 @@ run, skipped, or requiring credentials. Do not equate a queued check with
 success or publish a stable release on the strength of artifact inspection
 alone when installation compatibility remains part of the stated release
 contract.
+
+## 0.2 candidate preparation
+
+The package version is `0.2` (Racket package versions omit a trailing
+zero component); the proposed SemVer release tag is `v0.2.0`. The candidate
+includes merged PRs #60–63: exact-revision consumer installation, explicit
+connection deadlines, composed signed-update tests and journal preflight.
+The individual PR checks passed; the combined release commit still requires
+all gates above. The version-preparation PR is not a published release.
+After the exact final commit is qualified, create a release tag pointing to
+that commit, verify the catalog's actual revision and record the release URL.
+Do not claim Glaze/Rivet migration or real product installation/upgrade
+qualification on the strength of these source-package checks.

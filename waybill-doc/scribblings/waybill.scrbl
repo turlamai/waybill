@@ -15,7 +15,10 @@ and Glaze.
 @tt{#:size}, @tt{#:sha256}, and @tt{#:maximum-bytes}. Optional keywords
 include @tt{#:validate}, @tt{#:on-progress}, @tt{#:progress-every}, @tt{#:stall-timeout-seconds},
 and @tt{#:total-timeout-seconds}. Both return the destination on success.
-For HTTPS downloads only, @tt{#:trusted-ca-file} accepts a PEM root
+For HTTPS downloads only, @tt{#:connect-timeout-seconds} optionally
+bounds each connection and response-header phase. Its default is false;
+when supplied it must be a finite positive number. This limit is separate
+from body stall and total download deadlines. @tt{#:trusted-ca-file} accepts a PEM root
 certificate file in place of the default trust roots. Certificate and
 hostname verification remain mandatory and trust is scoped to one download.
 The standalone command @tt{raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES}
@@ -92,7 +95,10 @@ roll back installation.
 
 @tt{waybill/install/journaled-update} exports
 @tt{apply-journaled-file-update!} and @tt{apply-journaled-directory-update!}
-with the same lifecycle callbacks. @tt{pending-update-phase} reports the
+with the same lifecycle callbacks. Before stopping the application,
+they reject invalid source or target kinds, aliasing and outstanding raw
+transactions. Recovery refuses conflicting or unrelated removal markers.
+@tt{pending-update-phase} reports the
 installation kind and phase or false. @tt{recover-journaled-update!}
 requires @tt{#:quiesce} (destination and phase) and @tt{#:reconcile}
 (destination, phase and filesystem recovery result). Reconciliation

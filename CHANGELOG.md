@@ -2,10 +2,15 @@
 
 ## Unreleased
 
+## 0.2 (release candidate)
+
 - Add MSIX, MSIX bundles, Pacman and portable archive construction, with CLI entry points and sized DMG support.
-- Bound signed release envelopes before decoding and add explicit HTTPS CA trust.
+- Bound signed release envelopes before decoding.
+- Add optional per-hop HTTPS connection and response-header deadlines, independent of body stall and total download limits.
 - Add recoverable directory installation/removal, bounded direct-process health checks and synchronous update orchestration.
 - Add persistent update intent and reconciliation, recorded recovery outcomes and shared lifecycle locking across file/directory installation, removal and recovery.
+- Reject conflicting file/directory transactions, invalid sources and aliases before stopping an application for a journaled update.
+- Exercise the combined signed-update flow from manifest authentication and selection through artifact validation, rollback and restart reconciliation.
 - Qualify native DEB, RPM, NSIS, MSI, MSIX, DMG and PKG artifacts; correct empty writable DMG creation on macOS.
 - Extend independent consumer checks with pinned candidate installation and all current packaging commands.
 - Document consumer migration and release acceptance gates; product-level adoption and signed upgrade qualification remain outstanding.
