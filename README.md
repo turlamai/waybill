@@ -12,7 +12,7 @@ See the [architecture](docs/architecture.md) and [release acceptance gates](docs
 
 ## Install
 
-Install from the catalog:
+Install from the catalog (check the installed revision before relying on newly merged features):
 
 ```sh
 raco pkg install waybill
@@ -26,7 +26,7 @@ Native builders operate on caller-prepared payloads or manifests: DEB, RPM, AppI
 
 ## API
 
-`download-artifact!` fetches an artifact over HTTPS; `receive-artifact!` consumes a caller-owned input port; `verify-artifact!` checks an existing file. Callers authenticate metadata (using `waybill/manifest/ed25519` where compatible) and supply the size, SHA-256 and optional signature validation callback. Returning `#f` or raising rejects the artifact. The destination is replaced only after validation. For private HTTPS endpoints, pass `#:trusted-ca-file` to the library or append `--ca-file PEM_FILE` to `raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES`. The explicit PEM roots replace the default trust roots for that download; certificate and hostname verification remain mandatory. See `waybill/channel` and `waybill/selection` for release eligibility and artifact selection. The caller authenticates feed metadata before selection.
+`download-artifact!` fetches an artifact over HTTPS; `receive-artifact!` consumes a caller-owned input port; `verify-artifact!` checks an existing file. Callers authenticate metadata (using `waybill/manifest/ed25519` where compatible) and supply the size, SHA-256 and optional signature validation callback. Returning `#f` or raising rejects the artifact. The destination is replaced only after validation. For private HTTPS endpoints, pass `#:trusted-ca-file` to the library or append `--ca-file PEM_FILE` to `raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES`. The explicit PEM roots replace the default trust roots for that download; certificate and hostname verification remain mandatory. HTTPS downloads also support optional `#:connect-timeout-seconds` for each connection and response-header phase (default `#f`), independent of body stall and total deadlines. See [timeout behavior](docs/https-connection-deadline.md). See `waybill/channel` and `waybill/selection` for release eligibility and artifact selection. The caller authenticates feed metadata before selection.
 
 ### Unmanaged installation and updates
 
@@ -38,7 +38,7 @@ Native builders operate on caller-prepared payloads or manifests: DEB, RPM, AppI
 | `waybill/install/update` | `apply-file-update!`, `apply-directory-update!` |
 | `waybill/install/journaled-update` | `apply-journaled-file-update!`, `apply-journaled-directory-update!`, `pending-update-phase`, `recover-journaled-update!` |
 
-The caller owns trust, process control, authenticated version checks and a trusted parent directory. Directory installs consume a prepared sibling directory. All cooperating operations share a persistent lock; recover unfinished journaled updates before invoking raw installers. Native package managers retain update and uninstall ownership. See [health probes](docs/process-health-check.md), [lifecycle orchestration](docs/update-lifecycle.md) and [persistent recovery](docs/persistent-update-intent.md). These transactions handle process interruption, not power-loss durability.
+The caller owns trust, process control, authenticated version checks and a trusted parent directory. Directory installs consume a prepared sibling directory. All cooperating operations share a persistent lock; journaled updates reject invalid or conflicting raw transaction states before stopping the application. Recover unfinished journaled updates before invoking raw installers. Native package managers retain update and uninstall ownership. See [health probes](docs/process-health-check.md), [lifecycle orchestration](docs/update-lifecycle.md) and [persistent recovery](docs/persistent-update-intent.md). These transactions handle process interruption, not power-loss durability.
 
 ## Develop from source
 

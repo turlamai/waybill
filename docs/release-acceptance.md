@@ -15,7 +15,7 @@ At the exact candidate commit:
   checksum, while separate catalog jobs check the public catalog origin.
   Manual dispatch accepts a full commit SHA for candidate-only checks or
   an empty input for catalog-only checks. Scheduled runs test the catalog.
-  Same-repository pull requests changing the workflow run candidate-only
+  Same-repository pull requests changing the workflow or package version run candidate-only
   checks against the PR head commit, before merge. Both origins install
   into user scope without checking out the repository. The candidate
   checksum is read from the documented package database API.
@@ -93,3 +93,44 @@ run, skipped, or requiring credentials. Do not equate a queued check with
 success or publish a stable release on the strength of artifact inspection
 alone when installation compatibility remains part of the stated release
 contract.
+
+## 0.2 candidate preparation
+
+The package version is `0.2` (Racket package versions omit a trailing
+zero component); the proposed SemVer release tag is `v0.2.0`. The candidate
+includes merged PRs #60–63: exact-revision consumer installation, explicit
+connection deadlines, composed signed-update tests and journal preflight.
+The individual PR checks passed; the combined release commit still requires
+all gates above. The version-preparation PR is not a published release.
+After the exact final commit is qualified, create a release tag pointing to
+that commit, verify the catalog's actual revision and record the release URL.
+Do not claim Glaze/Rivet migration or real product installation/upgrade
+qualification on the strength of these source-package checks.
+
+## Automatic source releases
+
+The Release workflow runs on main pushes changing package or release
+metadata, daily retries, and explicit main-only dispatch. A read-only
+preflight validates the canonical package version, SemVer release version,
+changelog section and existing tag/release status. An existing published
+version is never retagged. A tag without a release is resumable only at
+its exact original commit.
+
+For a new version the workflow invokes the same reusable source CI,
+Windows native qualification, and independent catalog/candidate jobs.
+The release-specific catalog jobs require the installed package checksum
+also to equal the candidate SHA. If the catalog is stale the release gate
+fails closed; the next scheduled run retries against main. No catalog
+credentials or source registration changes are needed for the existing
+catalog source; verify its actual checksum rather than assuming freshness.
+
+Only after all called workflows succeed does a separate job with
+contents-write permission create an annotated tag and GitHub source release
+at the tested commit. It rechecks main has not advanced, refuses tag
+collisions, and never overwrites a published release. The release notes
+include the tested commit and workflow URL. No application installer
+assets or consumer compatibility claims are implied. The source archives
+provided by GitHub are the release artifacts; the package catalog remains
+an independently verified distribution origin. Pull requests validate
+release metadata without publication. Rerun or dispatch is a recovery
+option, not a normal manual tagging requirement.

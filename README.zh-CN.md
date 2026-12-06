@@ -12,7 +12,7 @@ Waybill 是独立于 GUI 框架的 Racket 软件打包、签名和更新分发�
 
 ## 安装
 
-从包目录安装：
+从包目录安装（使用新合并的特性前请确认实际安装版本）：
 
 ```sh
 raco pkg install waybill
@@ -24,7 +24,7 @@ raco pkg install waybill
 
 ## API
 
-`download-artifact!` 通过 HTTPS 获取制品；`receive-artifact!` 接收调用者提供的输入端口；`verify-artifact!` 校验现有文件。调用者负责认证元数据，提供大小、SHA-256 和可选签名验证回调。回调返回 `#f` 或抛出异常时拒绝制品。通过全部验证后才替换目标文件。访问私有 HTTPS 服务时，可通过库的 `#:trusted-ca-file` 参数，或在 `raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES` 后追加 `--ca-file PEM_FILE`。指定的 PEM 根证书仅替代本次下载的默认信任根，证书及主机名验证仍为强制要求。`waybill/manifest/ed25519` 提供签名发布清单验证；`waybill/channel` 和 `waybill/selection` 提供版本资格及制品选择，调用方必须先认证发布清单。
+`download-artifact!` 通过 HTTPS 获取制品；`receive-artifact!` 接收调用者提供的输入端口；`verify-artifact!` 校验现有文件。调用者负责认证元数据，提供大小、SHA-256 和可选签名验证回调。回调返回 `#f` 或抛出异常时拒绝制品。通过全部验证后才替换目标文件。访问私有 HTTPS 服务时，可通过库的 `#:trusted-ca-file` 参数，或在 `raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES` 后追加 `--ca-file PEM_FILE`。指定的 PEM 根证书仅替代本次下载的默认信任根，证书及主机名验证仍为强制要求。HTTPS 下载还支持 `#:connect-timeout-seconds`，限制每一跳连接及响应头阶段，默认 `#f`，独立于传输停滞与总超时。参见[超时说明](docs/https-connection-deadline.md)。`waybill/manifest/ed25519` 提供签名发布清单验证；`waybill/channel` 和 `waybill/selection` 提供版本资格及制品选择，调用方必须先认证发布清单。
 
 ### 非包管理器管理的安装与更新
 
@@ -36,7 +36,7 @@ raco pkg install waybill
 | `waybill/install/update` | `apply-file-update!`、`apply-directory-update!` |
 | `waybill/install/journaled-update` | `apply-journaled-file-update!`、`apply-journaled-directory-update!`、`pending-update-phase`、`recover-journaled-update!` |
 
-调用方负责信任策略、进程控制、实际安装版本认证及可信父目录。目录安装会消耗预先准备的同级目录。遵循协议的操作使用统一持久锁，未完成的持久化更新必须先恢复。原生包管理器保留其管理软件的更新、卸载职责。参见[健康检查](docs/process-health-check.md)、[生命周期编排](docs/update-lifecycle.md)及[持久化恢复](docs/persistent-update-intent.md)。事务支持进程中断恢复，不保证断电持久性。
+调用方负责信任策略、进程控制、实际安装版本认证及可信父目录。目录安装会消耗预先准备的同级目录。遵循协议的操作使用统一持久锁；持久化更新在停止应用前拒绝非法安装源及冲突事务，未完成的持久化更新必须先恢复。原生包管理器保留其管理软件的更新、卸载职责。参见[健康检查](docs/process-health-check.md)、[生命周期编排](docs/update-lifecycle.md)及[持久化恢复](docs/persistent-update-intent.md)。事务支持进程中断恢复，不保证断电持久性。
 
 ## 从源码开发
 
