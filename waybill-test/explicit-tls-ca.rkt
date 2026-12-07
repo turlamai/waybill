@@ -23,6 +23,7 @@
         (define listener (ssl-listen 0 4 #t "127.0.0.1" ctx))
         (define-values (_host port _remote-host _remote-port) (ssl-addresses listener #t))
         (define release-stalled-body (make-semaphore 0))
+        (define retry-requests 0)
         (define worker
           (thread
            (lambda ()
@@ -41,6 +42,13 @@
                         (write-bytes #"HTTP/1.1 302 Found\r\nLocation: /artifact\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)]
                        [(and (bytes? request) (regexp-match? #rx#"^GET /downgrade " request))
                         (write-bytes #"HTTP/1.1 302 Found\r\nLocation: http://localhost/artifact\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)]
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /retry-once " request))
+                        (set! retry-requests (add1 retry-requests))
+                        (if (= retry-requests 1)
+                            (write-bytes #"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)
+                            (write-bytes #"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc" out))]
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /rate-limit " request))
+                        (write-bytes #"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)]
                        [(and (bytes? request) (regexp-match? #rx#"^GET /missing " request))
                         (write-bytes #"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)]
                        [(and (bytes? request) (regexp-match? #rx#"^GET /empty " request))
@@ -116,6 +124,32 @@
             (check-equal? (fetch "artifact" #:limit 4) #"abc")
             (check-equal? (fetch "empty") #"")
             (check-equal? (fetch "redirect") #"abc")
+            (define retry-statuses '())
+            (check-equal?
+             (call-with-transfer-retry
+              (lambda () (fetch "retry-once"))
+              #:initial-delay-seconds 0
+              #:on-retry (lambda (number failure delay)
+                           (set! retry-statuses
+                                 (cons (list number
+                                             (exn:fail:waybill:transfer-http-status failure)
+                                             delay) retry-statuses))))
+             #"abc")
+            (check-equal? retry-requests 2)
+            (check-equal? retry-statuses '((1 502 0)))
+            (define no-retry-count 0)
+            (for ([route (in-list '("missing" "rate-limit"))]
+                  [status (in-list '(404 429))])
+              (check-exn (lambda (e)
+                           (and (exn:fail:waybill:transfer? e)
+                                (equal? status (exn:fail:waybill:transfer-http-status e))
+                                (not (retryable-transfer-failure? e))))
+                         (lambda ()
+                           (call-with-transfer-retry
+                            (lambda () (set! no-retry-count (add1 no-retry-count))
+                                       (fetch route))
+                            #:initial-delay-seconds 0))))
+            (check-equal? no-retry-count 2)
             (check-exn #rx"fetch-https-bytes: response exceeds permitted byte limit"
                        (lambda () (fetch "artifact" #:limit 2)))
             (check-exn (lambda (e)

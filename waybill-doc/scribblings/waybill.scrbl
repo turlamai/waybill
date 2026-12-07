@@ -68,6 +68,23 @@ interrupt arbitrary caller callbacks or filesystem operations in direct
 reception, or undo an already committed rename. Network cancellation
 may stop worker-owned callbacks; they must tolerate interruption.
 
+@section{Bounded transfer retry}
+
+@tt{retryable-transfer-failure?} accepts any value and returns true only
+for structured connection, stall or total timeouts and HTTP statuses
+408, 502 and 504. @tt{call-with-transfer-retry} accepts a zero-argument
+thunk that performs a fresh, bounded, repeatable transfer. Optional
+@tt{#:maximum-attempts} defaults to 3 (including the initial attempt);
+@tt{#:initial-delay-seconds} and @tt{#:maximum-delay-seconds} default to
+0.25 and 2. Delays double up to the cap. @tt{#:cancel-evt} cooperates
+between attempts and during backoff; pass the same event to the transfer
+itself. @tt{#:on-retry} receives the failed attempt number, original
+exception and next delay in seconds. The last failure is re-raised.
+This wrapper does not impose an aggregate execution deadline on arbitrary
+thunks, and must not enclose signature verification of metadata,
+installation or other non-repeatable operations. No transfer retries
+automatically unless the caller opts in.
+
 @section{Bounded metadata fetch}
 
 @tt{fetch-https-bytes} accepts an HTTPS URL and required

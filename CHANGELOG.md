@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add an opt-in bounded transfer retry policy with conservative structured-failure classification, capped exponential backoff, retry observation and cancellation.
+
 - Accept a persistent cancellation event for artifact reception, download and bounded HTTPS fetch, with structured cancellation errors and staging cleanup.
 
 - Expose structured transfer failures with stable reasons and optional HTTP status while retaining existing human-readable diagnostics and native/caller exceptions.

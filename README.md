@@ -36,6 +36,8 @@ Waybill's deliberate transfer failures expose stable operation, reason and optio
 
 All three receive/download/fetch entry points accept `#:cancel-evt` (default `#f`); use a persistent ready event such as `semaphore-peek-evt`. Observed cancellation raises a structured `cancelled` failure and prevents publication. See [cancellation semantics](docs/transfer-cancellation.md).
 
+`call-with-transfer-retry` is an opt-in wrapper for fresh, repeatable bounded transfers. It limits attempts, caps exponential backoff, accepts a cancellation event, and retries only structured timeouts and selected HTTP statuses (408, 502, 504). See [retry policy](docs/transfer-retry.md).
+
 ### Bounded metadata fetch
 
 `fetch-https-bytes` retrieves small metadata as immutable bytes, with a required `#:maximum-bytes` and finite connection, body-stall and total timeouts. HTTPS and hostname verification apply at every redirect. Returned bytes are not an authenticated manifest: verify signatures and parse separately. See [bounded metadata fetch](docs/bounded-metadata-fetch.md).

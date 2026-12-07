@@ -7,7 +7,8 @@
          exn:fail:waybill:transfer?
          exn:fail:waybill:transfer-operation
          exn:fail:waybill:transfer-reason
-         exn:fail:waybill:transfer-http-status)
+         exn:fail:waybill:transfer-http-status
+         retryable-transfer-failure? call-with-transfer-retry)
 
 ;; Deliberate protocol, limit and integrity failures have stable machine
 ;; readable reasons. Do not infer causes of arbitrary native exceptions or
@@ -377,3 +378,54 @@
           (cdr outcome)))
     (lambda ()
       (parameterize-break #f (custodian-shutdown-all owner)))))
+
+;; Conservative, opt-in retry policy. No guessing from exception messages.
+;; 429/503 can require Retry-After, which the transfer API does not expose.
+(define (retryable-transfer-failure? value)
+  (and (exn:fail:waybill:transfer? value)
+       (case (exn:fail:waybill:transfer-reason value)
+         [(connect-timeout stall-timeout total-timeout) #t]
+         [(http-status)
+          (and (memv (exn:fail:waybill:transfer-http-status value)
+                     '(408 502 504)) #t)]
+         [else #f])))
+
+(define (finite-nonnegative-real? value)
+  (and (real? value) (>= value 0) (< value +inf.0)))
+
+;; The thunk must perform a fresh, bounded, repeatable transfer only.
+;; Authentication and installation belong outside this retry boundary.
+(define (call-with-transfer-retry attempt
+                                  #:maximum-attempts [maximum-attempts 3]
+                                  #:initial-delay-seconds [initial-delay 0.25]
+                                  #:maximum-delay-seconds [maximum-delay 2]
+                                  #:cancel-evt [cancel-evt #f]
+                                  #:on-retry [on-retry void])
+  (define who 'call-with-transfer-retry)
+  (unless (and (procedure? attempt) (procedure-arity-includes? attempt 0))
+    (raise-argument-error who "procedure accepting zero arguments" attempt))
+  (unless (exact-positive-integer? maximum-attempts)
+    (raise-argument-error who "exact-positive-integer?" maximum-attempts))
+  (unless (finite-nonnegative-real? initial-delay)
+    (raise-argument-error who "finite-nonnegative-real?" initial-delay))
+  (unless (and (finite-nonnegative-real? maximum-delay)
+               (<= initial-delay maximum-delay))
+    (raise-argument-error who "finite nonnegative delay >= initial delay" maximum-delay))
+  (unless (and (procedure? on-retry) (procedure-arity-includes? on-retry 3))
+    (raise-argument-error who "procedure accepting three arguments" on-retry))
+  (define cancel (check-cancel-event who cancel-evt))
+  (let loop ([number 1] [delay initial-delay])
+    (check-cancelled! who cancel)
+    (with-handlers ([retryable-transfer-failure?
+                     (lambda (failure)
+                       (if (>= number maximum-attempts)
+                           (raise failure)
+                           (begin
+                             (check-cancelled! who cancel)
+                             (on-retry number failure delay)
+                             (when (sync/timeout/enable-break delay cancel)
+                               (raise-cancelled who))
+                             (loop (add1 number)
+                                   (min maximum-delay (* 2 delay))))))])
+      ;; Do not turn completed success into cancellation after publication.
+      (attempt))))

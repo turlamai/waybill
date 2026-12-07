@@ -47,3 +47,5 @@ whether a native TLS failure is transient. The new reason values do not
 authorize automatic retries: trust, integrity and policy failures must
 not be retried as transient network errors, and even retryable-looking
 timeouts require a caller-owned bounded retry and cancellation policy.
+
+For explicit opt-in retries, see [bounded transfer retry](transfer-retry.md).
