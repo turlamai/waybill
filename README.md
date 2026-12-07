@@ -30,6 +30,10 @@ Native builders operate on caller-prepared payloads or manifests: DEB, RPM, AppI
 
 `verify-ed25519-envelope` and `verify-signed-envelope` accept `#:maximum-bytes` (a positive exact integer, default 4 MiB) for the complete encoded manifest envelope. Oversized input is rejected before key resolution, signature verification or payload parsing; the caller owns the input port and its I/O deadlines.
 
+### Transfer failures
+
+Waybill's deliberate transfer failures expose stable operation, reason and optional HTTP status fields through `exn:fail:waybill:transfer?` and its accessors. Existing diagnostic messages and `exn:fail?` handlers remain compatible. Native TLS, filesystem and caller callback exceptions are not reclassified. See [transfer errors](docs/transfer-errors.md) before implementing retries.
+
 ### Bounded metadata fetch
 
 `fetch-https-bytes` retrieves small metadata as immutable bytes, with a required `#:maximum-bytes` and finite connection, body-stall and total timeouts. HTTPS and hostname verification apply at every redirect. Returned bytes are not an authenticated manifest: verify signatures and parse separately. See [bounded metadata fetch](docs/bounded-metadata-fetch.md).

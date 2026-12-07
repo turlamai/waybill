@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Expose structured transfer failures with stable reasons and optional HTTP status while retaining existing human-readable diagnostics and native/caller exceptions.
+
 - Reject non-finite or otherwise invalid transfer timeouts before staging or network access, and measure body total deadlines with a monotonic clock.
 
 - Expose a caller-configurable encoded manifest byte limit in the Ed25519 verifier, using the same default and early rejection as the generic envelope verifier.

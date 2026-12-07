@@ -38,6 +38,22 @@ and optional @tt{#:validate}. The validation callback receives the file path;
 returning false or raising rejects the artifact. The callback must not modify
 the file. Download and receive publish only after verification.
 
+@section{Structured transfer failures}
+
+@tt{exn:fail:waybill:transfer?} identifies deliberate transfer failures.
+The accessors @tt{exn:fail:waybill:transfer-operation},
+@tt{exn:fail:waybill:transfer-reason} and
+@tt{exn:fail:waybill:transfer-http-status} return the raising operation,
+a stable reason symbol, and an HTTP status integer or false. The subtype
+preserves existing @tt{exn:fail?} handling and diagnostics. Reasons are
+@tt{connect-timeout}, @tt{stall-timeout}, @tt{total-timeout},
+@tt{byte-limit}, @tt{invalid-size-limit}, @tt{size-mismatch},
+@tt{digest-mismatch}, @tt{validation-rejected}, @tt{url-policy},
+@tt{redirect-limit}, @tt{redirect-location}, @tt{http-status}, and
+@tt{invalid-http-status}. Nested verification and reception report the
+operation that raised the failure. Native exceptions and exceptions
+raised by callbacks remain unchanged. No automatic retry is implied.
+
 @section{Bounded metadata fetch}
 
 @tt{fetch-https-bytes} accepts an HTTPS URL and required

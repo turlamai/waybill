@@ -118,7 +118,13 @@
             (check-equal? (fetch "redirect") #"abc")
             (check-exn #rx"fetch-https-bytes: response exceeds permitted byte limit"
                        (lambda () (fetch "artifact" #:limit 2)))
-            (check-exn #rx"fetch-https-bytes: unexpected HTTP status: 404"
+            (check-exn (lambda (e)
+                         (and (exn:fail:waybill:transfer? e)
+                              (eq? 'fetch-https-bytes (exn:fail:waybill:transfer-operation e))
+                              (eq? 'http-status (exn:fail:waybill:transfer-reason e))
+                              (equal? 404 (exn:fail:waybill:transfer-http-status e))
+                              (regexp-match? #rx"fetch-https-bytes: unexpected HTTP status: 404"
+                                             (exn-message e))))
                        (lambda () (fetch "missing")))
             (check-exn #rx"HTTPS" (lambda () (fetch "downgrade")))
             (check-exn #rx"(?i:certificate|verify|hostname)"
