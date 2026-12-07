@@ -10,6 +10,36 @@
       (define (receive bytes #:size [size 3] #:sha [sha digest] #:validate [validate void])
         (receive-artifact! (open-input-bytes bytes) dest #:size size #:sha256 sha
                            #:maximum-bytes 4 #:validate validate))
+      ;; Reject invalid limits before creating a destination parent, reading
+      ;; input, loading TLS roots or attempting a network connection.
+      (define absent-parent (build-path root "not-created"))
+      (define absent-dest (build-path absent-parent "artifact"))
+      (define (unexpected-progress _) (error 'test "unexpected progress"))
+      (for ([bad (in-list (list 0 -1 +inf.0 -inf.0 +nan.0 "1" #f))])
+        (check-exn #rx"receive-artifact!: contract violation"
+                   (lambda ()
+                     (receive-artifact! (open-input-bytes #"abc") absent-dest
+                                        #:size 3 #:sha256 digest #:maximum-bytes 4
+                                        #:on-progress unexpected-progress
+                                        #:stall-timeout-seconds bad)))
+        (check-exn #rx"download-artifact!: contract violation"
+                   (lambda ()
+                     (download-artifact! "http://example.invalid/a" absent-dest
+                                         #:size 3 #:sha256 digest #:maximum-bytes 4
+                                         #:on-progress unexpected-progress
+                                         #:stall-timeout-seconds bad))))
+      (for ([bad (in-list (list 0 -1 +inf.0 -inf.0 +nan.0 "1"))])
+        (check-exn #rx"receive-artifact!: contract violation"
+                   (lambda ()
+                     (receive-artifact! (open-input-bytes #"abc") absent-dest
+                                        #:size 3 #:sha256 digest #:maximum-bytes 4
+                                        #:total-timeout-seconds bad)))
+        (check-exn #rx"download-artifact!: contract violation"
+                   (lambda ()
+                     (download-artifact! "http://example.invalid/a" absent-dest
+                                         #:size 3 #:sha256 digest #:maximum-bytes 4
+                                         #:total-timeout-seconds bad))))
+      (check-false (directory-exists? absent-parent))
       (define reports '())
       (check-equal?
        (receive-artifact! (open-input-bytes #"abc") dest

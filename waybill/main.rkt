@@ -4,6 +4,15 @@
 (require racket/file racket/path racket/port racket/string net/url net/http-client openssl racket/async-channel)
 (provide receive-artifact! verify-artifact! download-artifact!)
 
+(define (finite-positive-real? value)
+  (and (real? value) (positive? value) (< value +inf.0)))
+
+(define (check-transfer-timeouts who stall total)
+  (unless (finite-positive-real? stall)
+    (raise-argument-error who "finite-positive-real?" stall))
+  (unless (or (not total) (finite-positive-real? total))
+    (raise-argument-error who "(or/c #f finite-positive-real?)" total)))
+
 (define (wait-for-download-bytes! in buffer
                                   #:stall-seconds stall-seconds
                                   #:total-deadline total-deadline)
@@ -36,14 +45,10 @@
   ;; pollers. This helper stays private; download-update is the public contract.
   ;; A stalled peer (no bytes for stall-seconds) and an optional total deadline
   ;; raise instead of parking the backend serve thread forever.
-  (unless (and (real? stall-seconds) (> stall-seconds 0))
-    (raise-argument-error who "positive real?" stall-seconds))
-  (unless (or (not total-seconds) (and (real? total-seconds) (> total-seconds 0)))
-    (raise-argument-error who "(or/c #f positive real?)" total-seconds))
   (define buffer (make-bytes 65536))
   (define total-deadline
     (and total-seconds
-         (alarm-evt (+ (current-inexact-milliseconds) (* total-seconds 1000)))))
+         (alarm-evt (+ (current-inexact-monotonic-milliseconds) (* total-seconds 1000)) #t)))
   (on-progress 0)
   (let loop ([total 0] [last-reported 0])
     (define count
@@ -97,6 +102,7 @@
                            #:progress-every [progress-every #f]
                            #:stall-timeout-seconds [stall 60]
                            #:total-timeout-seconds [total #f])
+  (check-transfer-timeouts 'receive-artifact! stall total)
   (unless (and (exact-nonnegative-integer? size)
                (exact-nonnegative-integer? maximum) (<= size maximum))
     (error 'receive-artifact! "artifact size exceeds configured limit or is invalid"))
@@ -213,10 +219,9 @@
                             #:total-timeout-seconds [total 1800]
                             #:trusted-ca-file [trusted-ca-file #f]
                             #:connect-timeout-seconds [connect #f])
-  (unless (or (not connect) (and (real? connect) (positive? connect) (< connect +inf.0)))
+  (unless (or (not connect) (finite-positive-real? connect))
     (raise-argument-error 'download-artifact! "(or/c #f finite-positive-real?)" connect))
-  (unless (or (not total) (and (real? total) (positive? total) (< total +inf.0)))
-    (raise-argument-error 'download-artifact! "(or/c #f finite-positive-real?)" total))
+  (check-transfer-timeouts 'download-artifact! stall total)
   (unless (or (not progress-every) (exact-positive-integer? progress-every))
     (raise-argument-error 'download-artifact! "(or/c #f exact-positive-integer?)" progress-every))
   (unless (and (exact-nonnegative-integer? size)
