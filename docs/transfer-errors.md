@@ -21,6 +21,8 @@ exported from `waybill` instead of parsing message strings.
 | `redirect-location` | Redirect lacks Location |
 | `http-status` | Unexpected HTTP response status |
 | `invalid-http-status` | HTTP status not recognized by Waybill |
+| `response-framing` | Unsupported or ambiguous response framing in file retrieval |
+| `response-length-mismatch` | Streamed byte count differs from Content-Length |
 
 `exn:fail:waybill:transfer-operation` identifies the operation that
 raised the exception, which can be a nested receive or verify operation.

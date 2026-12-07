@@ -50,7 +50,8 @@ preserves existing @tt{exn:fail?} handling and diagnostics. Reasons are
 @tt{byte-limit}, @tt{invalid-size-limit}, @tt{size-mismatch},
 @tt{digest-mismatch}, @tt{validation-rejected}, @tt{url-policy},
 @tt{redirect-limit}, @tt{redirect-location}, @tt{http-status}, and
-@tt{invalid-http-status}. Nested verification and reception report the
+@tt{invalid-http-status}, @tt{response-framing}, and
+@tt{response-length-mismatch}. Nested verification and reception report the
 operation that raised the failure. Native exceptions and exceptions
 raised by callbacks remain unchanged. No automatic retry is implied.
 
@@ -97,6 +98,21 @@ for this fetch; HTTPS and hostname verification remain mandatory at every
 hop. No destination file is created. These are transport-authenticated
 bytes, not verified release metadata; authenticate the signed envelope
 before parsing or trusting artifact selection.
+
+@section{Bounded HTTPS file retrieval}
+
+@tt{fetch-https-file!} accepts a URL, destination, required
+@tt{#:maximum-bytes} (positive exact integer), and required @tt{#:sha256}
+(a trusted SHA-256 hex digest or explicit false for unverified metadata).
+It streams to private staging, enforces the byte limit independently of
+HTTP Content-Length, checks the declared length when present, and
+optionally verifies the digest and invokes @tt{#:validate}. Returning
+false or raising rejects publication. It returns the destination after
+successful replacement. The progress interval defaults to 65536 bytes.
+Finite positive connection, stall and total deadlines default to 10,
+60 and 1800 seconds. It supports explicit CA roots and cancellation.
+Use authenticated artifact download when a signed size is available.
+Content-Length and TLS alone do not authenticate release content.
 
 @section{Responsibility}
 

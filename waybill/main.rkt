@@ -3,7 +3,7 @@
 ;; Transfer primitives adapted from Rivet (MIT), revision 36954cb1f19cf28bd0fb7b53696d81db5a55365e.
 (require racket/file racket/path racket/port racket/string net/url net/http-client openssl racket/async-channel)
 (provide receive-artifact! verify-artifact! download-artifact!
-         fetch-https-bytes
+         fetch-https-bytes fetch-https-file!
          exn:fail:waybill:transfer?
          exn:fail:waybill:transfer-operation
          exn:fail:waybill:transfer-reason
@@ -120,10 +120,7 @@
 
 ;; The caller authenticates metadata and supplies the framework-specific
 ;; signature verifier. No manifest or installation policy belongs here.
-(define (verify-artifact! path size digest #:validate [validate void])
-  (unless (= (file-size path) size)
-    (transfer-error 'verify-artifact! 'size-mismatch #f "artifact size does not match authenticated metadata"))
-  (define actual
+(define (artifact-sha256 path)
     (call-with-input-file path
       (lambda (in)
         (apply string-append
@@ -131,6 +128,11 @@
                  (define h (number->string b 16))
                  (if (= (string-length h) 1) (string-append "0" h) h))))
       #:mode 'binary))
+
+(define (verify-artifact! path size digest #:validate [validate void])
+  (unless (= (file-size path) size)
+    (transfer-error 'verify-artifact! 'size-mismatch #f "artifact size does not match authenticated metadata"))
+  (define actual (artifact-sha256 path))
   (unless (string-ci=? actual digest)
     (transfer-error 'verify-artifact! 'digest-mismatch #f "artifact SHA-256 does not match authenticated metadata"))
   (when (eq? (validate path) #f)
@@ -257,7 +259,7 @@
                (unless location (transfer-error who 'redirect-location code "redirect lacks Location"))
                (url->string (combine-url/relative u location))]
               [(equal? code 200)
-               (consume in)
+               (consume in headers)
                #f]
               [else (transfer-error who (if code 'http-status 'invalid-http-status) code
                                     "unexpected HTTP status: ~a" code)]))
@@ -291,6 +293,15 @@
   (check-cancelled! 'download-artifact! cancel)
   (define context (make-download-context trusted-ca-file))
   (check-cancelled! 'download-artifact! cancel)
+  (call-with-staged-download!
+   'download-artifact! url destination context connect total cancel
+   (lambda (in _headers staged)
+     (receive-artifact! in staged #:size size #:sha256 digest
+                        #:maximum-bytes maximum #:validate validate
+                        #:on-progress progress #:progress-every progress-every
+                        #:stall-timeout-seconds stall #:total-timeout-seconds total))))
+
+(define (call-with-staged-download! who url destination context connect total cancel consume)
   ;; The caller owns staging and final placement. The network worker may
   ;; be terminated by its custodian, but cannot publish the destination.
   (define target (path->complete-path destination))
@@ -311,18 +322,14 @@
            (with-handlers ([exn? (lambda (e) (async-channel-put result (cons 'error e)))])
              (call-with-https-response
               url
-              (lambda (in)
-                (receive-artifact! in staged #:size size #:sha256 digest
-                                   #:maximum-bytes maximum #:validate validate
-                                   #:on-progress progress #:progress-every progress-every #:stall-timeout-seconds stall
-                                   #:total-timeout-seconds total))
-              context connect)
+              (lambda (in headers) (consume in headers staged))
+              context connect #:who who)
              (async-channel-put result (cons 'ok staged))))))
-      (define outcome (wait-transfer-result 'download-artifact! total result cancel))
-      (unless outcome (transfer-error 'download-artifact! 'total-timeout #f "download deadline exceeded"))
+      (define outcome (wait-transfer-result who total result cancel))
+      (unless outcome (transfer-error who 'total-timeout #f "download deadline exceeded"))
       (when (eq? (car outcome) 'error) (raise (cdr outcome)))
       (custodian-shutdown-all owner)
-      (check-cancelled! 'download-artifact! cancel)
+      (check-cancelled! who cancel)
       (rename-file-or-directory staged target #t)
       destination)
     (lambda ()
@@ -366,7 +373,7 @@
              (define out (open-output-bytes))
              (call-with-https-response
               url
-              (lambda (in)
+              (lambda (in _headers)
                 (copy-limited! in out maximum #:who 'fetch-https-bytes
                                #:progress-every maximum #:stall-seconds stall))
               context connect #:who 'fetch-https-bytes)
@@ -378,6 +385,85 @@
           (cdr outcome)))
     (lambda ()
       (parameterize-break #f (custodian-shutdown-all owner)))))
+
+;; Content-Length describes transport framing, not authenticated metadata.
+;; Reject ambiguous or nonidentity framing rather than treating it as trust.
+(define (response-length headers maximum)
+  (define who 'fetch-https-file!)
+  (define (header-values name)
+    (for/list ([h (in-list headers)]
+               #:when (regexp-match? name h))
+      (string-trim
+       (bytes->string/latin-1
+        (subbytes h (add1 (or (for/first ([b (in-bytes h)] [i (in-naturals)] #:when (= b 58)) i) 0)))))))
+  (define lengths (header-values #rx#"^(?i:content-length):"))
+  (define encodings (header-values #rx#"^(?i:content-encoding):"))
+  (define transfer-encodings (header-values #rx#"^(?i:transfer-encoding):"))
+  (unless (or (null? encodings)
+              (and (null? (cdr encodings)) (string-ci=? (car encodings) "identity")))
+    (transfer-error who 'response-framing #f "unsupported Content-Encoding"))
+  (when (and (pair? lengths) (pair? transfer-encodings))
+    (transfer-error who 'response-framing #f "ambiguous response framing"))
+  (cond
+    [(null? lengths) #f]
+    [(and (null? (cdr lengths)) (regexp-match? #px"^[0-9]+$" (car lengths)))
+     (define length (string->number (car lengths)))
+     (when (> length maximum)
+       (transfer-error who 'byte-limit #f "response exceeds permitted byte limit"))
+     length]
+    [else (transfer-error who 'response-framing #f "invalid Content-Length")]))
+
+;; For sidecars or release files without a signed size. The required digest
+;; option makes the absence of an independently trusted digest explicit.
+(define (fetch-https-file! url destination
+                           #:maximum-bytes maximum #:sha256 digest
+                           #:validate [validate void]
+                           #:on-progress [progress void]
+                           #:progress-every [progress-every 65536]
+                           #:connect-timeout-seconds [connect 10]
+                           #:stall-timeout-seconds [stall 60]
+                           #:total-timeout-seconds [total 1800]
+                           #:trusted-ca-file [trusted-ca-file #f]
+                           #:cancel-evt [cancel-evt #f])
+  (define who 'fetch-https-file!)
+  (define cancel (check-cancel-event who cancel-evt))
+  (unless (string? url)
+    (raise-argument-error who "string?" url))
+  (unless (exact-positive-integer? maximum)
+    (raise-argument-error who "exact-positive-integer?" maximum))
+  (unless (or (not digest) (and (string? digest) (regexp-match? #px"^[0-9a-fA-F]{64}$" digest)))
+    (raise-argument-error who "(or/c #f 64-digit SHA-256 hex string)" digest))
+  (unless (exact-positive-integer? progress-every)
+    (raise-argument-error who "exact-positive-integer?" progress-every))
+  (for ([seconds (in-list (list connect stall total))])
+    (unless (finite-positive-real? seconds)
+      (raise-argument-error who "finite-positive-real?" seconds)))
+  (unless (or (not trusted-ca-file) (path-string? trusted-ca-file))
+    (raise-argument-error who "(or/c #f path-string?)" trusted-ca-file))
+  (unless (and (procedure? validate) (procedure-arity-includes? validate 1))
+    (raise-argument-error who "procedure accepting one argument" validate))
+  (unless (and (procedure? progress) (procedure-arity-includes? progress 1))
+    (raise-argument-error who "procedure accepting one argument" progress))
+  (check-cancelled! who cancel)
+  (define context (make-download-context trusted-ca-file))
+  (check-cancelled! who cancel)
+  (call-with-staged-download!
+   who url destination context connect total cancel
+   (lambda (in headers staged)
+     (define length (response-length headers maximum))
+     (define count
+       (call-with-output-file staged
+         #:exists 'error #:mode 'binary
+         (lambda (out)
+           (copy-limited! in out maximum #:who who
+                          #:on-progress progress #:progress-every progress-every
+                          #:stall-seconds stall))))
+     (when (and length (not (= count length)))
+       (transfer-error who 'response-length-mismatch #f "response length does not match Content-Length"))
+     (when (and digest (not (string-ci=? digest (artifact-sha256 staged))))
+       (transfer-error who 'digest-mismatch #f "artifact SHA-256 does not match authenticated metadata"))
+     (when (eq? (validate staged) #f)
+       (transfer-error who 'validation-rejected #f "caller rejected artifact")))))
 
 ;; Conservative, opt-in retry policy. No guessing from exception messages.
 ;; 429/503 can require Retry-After, which the transfer API does not expose.

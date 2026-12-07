@@ -51,6 +51,8 @@
                         (write-bytes #"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)]
                        [(and (bytes? request) (regexp-match? #rx#"^GET /missing " request))
                         (write-bytes #"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)]
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /close-delimited " request))
+                        (write-bytes #"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nabc" out)]
                        [(and (bytes? request) (regexp-match? #rx#"^GET /empty " request))
                         (write-bytes #"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)]
                        [(and (bytes? request) (regexp-match? #rx#"^GET /stall-body " request))
@@ -150,6 +152,40 @@
                                        (fetch route))
                             #:initial-delay-seconds 0))))
             (check-equal? no-retry-count 2)
+            (define digest "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+            (define (fetch-file route #:limit [limit 3] #:sha [sha digest]
+                                #:validate [validate void] #:progress [progress void]
+                                #:cancel [cancel #f])
+              (fetch-https-file! (format "https://localhost:~a/~a" port route) dest
+                                 #:maximum-bytes limit #:sha256 sha
+                                 #:validate validate #:on-progress progress
+                                 #:cancel-evt cancel #:trusted-ca-file (p "server.pem")))
+            (define file-reports '())
+            (check-equal? (fetch-file "artifact" #:progress
+                                      (lambda (n) (set! file-reports (cons n file-reports)))) dest)
+            (check-equal? (reverse file-reports) '(0 3))
+            (check-equal? (file->bytes dest) #"abc")
+            (check-equal? (fetch-file "close-delimited") dest)
+            (check-equal? (fetch-file "redirect") dest)
+            (check-equal? (fetch-file "empty" #:sha #f) dest)
+            (check-equal? (file->bytes dest) #"")
+            (display-to-file "previous" dest #:exists 'replace)
+            (define (file-failure reason)
+              (lambda (e)
+                (and (exn:fail:waybill:transfer? e)
+                     (eq? 'fetch-https-file! (exn:fail:waybill:transfer-operation e))
+                     (eq? reason (exn:fail:waybill:transfer-reason e)))))
+            (check-exn (file-failure 'byte-limit) (lambda () (fetch-file "artifact" #:limit 2)))
+            (check-exn (file-failure 'byte-limit) (lambda () (fetch-file "close-delimited" #:limit 2)))
+            (check-exn (file-failure 'digest-mismatch) (lambda () (fetch-file "artifact" #:sha (make-string 64 #\0))))
+            (check-exn (file-failure 'validation-rejected)
+                       (lambda () (fetch-file "artifact" #:sha #f #:validate (lambda (_) #f))))
+            (check-exn (file-failure 'http-status) (lambda () (fetch-file "missing")))
+            (check-exn (file-failure 'url-policy) (lambda () (fetch-file "downgrade")))
+            (check-exn (file-failure 'cancelled)
+                       (lambda () (fetch-file "artifact" #:cancel (semaphore-peek-evt (make-semaphore 1)))))
+            (check-equal? (file->bytes dest) #"previous")
+            (check-equal? (directory-list root) before)
             (check-exn #rx"fetch-https-bytes: response exceeds permitted byte limit"
                        (lambda () (fetch "artifact" #:limit 2)))
             (check-exn (lambda (e)
