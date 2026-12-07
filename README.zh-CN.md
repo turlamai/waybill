@@ -38,6 +38,10 @@ raco pkg install waybill
 
 调用方负责信任策略、进程控制、实际安装版本认证及可信父目录。目录安装会消耗预先准备的同级目录。遵循协议的操作使用统一持久锁；持久化更新在停止应用前拒绝非法安装源及冲突事务，未完成的持久化更新必须先恢复。原生包管理器保留其管理软件的更新、卸载职责。参见[健康检查](docs/process-health-check.md)、[生命周期编排](docs/update-lifecycle.md)及[持久化恢复](docs/persistent-update-intent.md)。事务支持进程中断恢复，不保证断电持久性。
 
+### 同级发布制品 URL
+
+`waybill/release-url` 提供 `release-sibling-url`，从调用方批准的 HTTPS 发布文件 URL 和单个非保留字符文件名生成同级制品 URL。保留解析后的源站及目录，移除查询参数和片段，拒绝有歧义的路径组件。此接口不认证元数据，也不限制后续网络重定向。参见[同级发布制品 URL](docs/release-sibling-url.md)。
+
 ## 从源码开发
 
 克隆本仓库，在仓库根目录运行以下命令：

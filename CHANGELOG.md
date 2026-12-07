@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add an origin-preserving release sibling URL helper for canonical HTTPS release paths, without inherited query credentials or fragments.
+
 ## 0.2
 
 - Add MSIX, MSIX bundles, Pacman and portable archive construction, with CLI entry points and sized DMG support.

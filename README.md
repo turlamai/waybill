@@ -40,6 +40,10 @@ Native builders operate on caller-prepared payloads or manifests: DEB, RPM, AppI
 
 The caller owns trust, process control, authenticated version checks and a trusted parent directory. Directory installs consume a prepared sibling directory. All cooperating operations share a persistent lock; journaled updates reject invalid or conflicting raw transaction states before stopping the application. Recover unfinished journaled updates before invoking raw installers. Native package managers retain update and uninstall ownership. See [health probes](docs/process-health-check.md), [lifecycle orchestration](docs/update-lifecycle.md) and [persistent recovery](docs/persistent-update-intent.md). These transactions handle process interruption, not power-loss durability.
 
+### Release sibling URLs
+
+`waybill/release-url` provides `release-sibling-url` for deriving an HTTPS sidecar URL from a caller-approved release file URL and a single unreserved filename. It retains the parsed origin and directory, discards query and fragment, and rejects ambiguous path components. It does not authenticate metadata or restrict subsequent redirects. See [release sibling URLs](docs/release-sibling-url.md).
+
 ## Develop from source
 
 Clone this repository and run these commands from its root:

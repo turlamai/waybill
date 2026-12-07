@@ -52,6 +52,17 @@ and dev accepts all valid versions. Build metadata does not affect channel
 eligibility. The caller still chooses the desired channel and authenticates
 feed metadata before using the policy. SemVer validation remains in Keel.
 
+@section{Release sibling URLs}
+
+@tt{waybill/release-url} exports @tt{release-sibling-url}. Given a
+caller-approved absolute HTTPS release file URL and a single filename
+consisting of ASCII unreserved characters, it replaces the final path
+segment, retains the parsed origin and directory, and discards query and
+fragment. Empty segments, dot segments, decoded reserved characters and
+path parameters are rejected. It performs no network I/O, authentication
+or redirect enforcement. For opaque or presigned URLs, supply an explicit
+caller-approved URL instead.
+
 @section{Single-file removal}
 
 @tt{waybill/install/transaction} provides @tt{uninstall-file!} for a
