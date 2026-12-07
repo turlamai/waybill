@@ -4,7 +4,10 @@
 positive number of seconds or false (the default). The limit covers opening
 the HTTPS connection (DNS, TCP and TLS) and obtaining response headers,
 for each redirect hop separately. It does not replace body stall detection
-or the outer total download deadline. HTTPS certificate and hostname
+or the outer total download deadline. Both transfer entry points require a
+finite positive body stall timeout and a finite positive total timeout or
+false. Invalid timeout arguments fail before staging or network access.
+The body total deadline uses a monotonic clock. HTTPS certificate and hostname
 verification are unchanged. A deadline error preserves the previous
 destination and cleans staging through the existing download custodian.
 

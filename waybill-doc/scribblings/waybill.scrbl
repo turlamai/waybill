@@ -15,6 +15,9 @@ and Glaze.
 @tt{#:size}, @tt{#:sha256}, and @tt{#:maximum-bytes}. Optional keywords
 include @tt{#:validate}, @tt{#:on-progress}, @tt{#:progress-every}, @tt{#:stall-timeout-seconds},
 and @tt{#:total-timeout-seconds}. Both return the destination on success.
+The stall timeout must be finite and positive; the total timeout must be
+finite and positive or false. Invalid limits are rejected before staging
+or network access. The body total deadline uses a monotonic clock.
 For HTTPS downloads only, @tt{#:connect-timeout-seconds} optionally
 bounds each connection and response-header phase. Its default is false;
 when supplied it must be a finite positive number. This limit is separate
