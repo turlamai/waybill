@@ -4,6 +4,8 @@
 
 ## 0.3
 
+- Reject truncated declared-length metadata and sidecar responses; share framing checks and disable transparent HTTP content decoding.
+
 - Add a versioned JSON CLI protocol for command discovery, artifact verification and download, bounded stdin requests and stable exit statuses.
 
 - Honor valid HTTP Retry-After delays for eligible failed responses and propagate invalid or over-budget requests without retrying early.

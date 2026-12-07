@@ -21,7 +21,14 @@ operation returns immutable response bytes after HTTP 200 and EOF, or
 raises on errors. It never creates a destination file. The body limit
 bounds bytes accumulated by Waybill, not all memory used by the HTTP/TLS
 implementation. Use the file-based authenticated artifact download API
-for large binaries.
+for large binaries. A declared Content-Length must be unambiguous,
+valid, within the cap and equal to the actual body byte count.
+Unsolicited content encodings, simultaneous Content-Length and
+Transfer-Encoding, and transfer codings other than a single chunked
+coding are rejected. Close-delimited and chunked responses have no
+independent expected length; framing/decoding remains delegated to
+Racket's HTTP implementation. Transparent content decoding is disabled
+for Waybill HTTPS requests. Authenticate the original bytes separately.
 
 All three deadlines are finite positive seconds: connection and response
 headers per redirect hop (default 10), body stall (default 10), and

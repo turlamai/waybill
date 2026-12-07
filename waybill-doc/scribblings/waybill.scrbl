@@ -110,6 +110,14 @@ automatically unless the caller opts in.
 
 @section{Bounded metadata fetch}
 
+The metadata and streaming file fetches validate a declared Content-Length
+against the cap and actual received byte count. They reject duplicate
+lengths, simultaneous length and transfer coding, unsolicited content
+encodings and transfer codings other than a single chunked coding.
+HTTPS requests disable transparent content decoding. Chunk framing and
+underlying transport allocation are handled by Racket's HTTP library;
+these checks do not authenticate the release content.
+
 @tt{fetch-https-bytes} accepts an HTTPS URL and required
 @tt{#:maximum-bytes} (a positive exact integer). It returns immutable bytes
 only after a complete successful response within that limit. The optional

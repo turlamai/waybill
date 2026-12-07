@@ -102,6 +102,18 @@
                         (write-bytes #"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)]
                        [(and (bytes? request) (regexp-match? #rx#"^GET /missing " request))
                         (write-bytes #"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)]
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /truncated " request))
+                        (write-bytes #"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nab" out)]
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /duplicate-length " request))
+                        (write-bytes #"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc" out)]
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /unexpected-encoding " request))
+                        (write-bytes #"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc" out)]
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /ambiguous-framing " request))
+                        (write-bytes #"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 3\r\nConnection: close\r\n\r\n3\r\nabc\r\n0\r\n\r\n" out)]
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /unsupported-transfer " request))
+                        (write-bytes #"HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\nConnection: close\r\n\r\nabc" out)]
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /chunked " request))
+                        (write-bytes #"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n3\r\nabc\r\n0\r\n\r\n" out)]
                        [(and (bytes? request) (regexp-match? #rx#"^GET /close-delimited " request))
                         (write-bytes #"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nabc" out)]
                        [(and (bytes? request) (regexp-match? #rx#"^GET /empty " request))
@@ -177,6 +189,19 @@
             (check-equal? (fetch "artifact" #:limit 4) #"abc")
             (check-equal? (fetch "empty") #"")
             (check-equal? (fetch "redirect") #"abc")
+            (check-equal? (fetch "chunked") #"abc")
+            (check-equal? (fetch "close-delimited") #"abc")
+            (define (metadata-failure reason)
+              (lambda (e)
+                (and (exn:fail:waybill:transfer? e)
+                     (eq? 'fetch-https-bytes (exn:fail:waybill:transfer-operation e))
+                     (eq? reason (exn:fail:waybill:transfer-reason e)))))
+            (check-exn (metadata-failure 'response-length-mismatch)
+                       (lambda () (fetch "truncated")))
+            (for ([route (in-list '("duplicate-length" "unexpected-encoding"
+                                     "ambiguous-framing" "unsupported-transfer"))])
+              (check-exn (metadata-failure 'response-framing)
+                         (lambda () (fetch route))))
             (define retry-statuses '())
             (check-equal?
              (call-with-transfer-retry
@@ -242,6 +267,7 @@
             (check-equal? (reverse file-reports) '(0 3))
             (check-equal? (file->bytes dest) #"abc")
             (check-equal? (fetch-file "close-delimited") dest)
+            (check-equal? (fetch-file "chunked") dest)
             (check-equal? (fetch-file "redirect") dest)
             (check-equal? (fetch-file "empty" #:sha #f) dest)
             (check-equal? (file->bytes dest) #"")
@@ -251,6 +277,12 @@
                 (and (exn:fail:waybill:transfer? e)
                      (eq? 'fetch-https-file! (exn:fail:waybill:transfer-operation e))
                      (eq? reason (exn:fail:waybill:transfer-reason e)))))
+            (check-exn (file-failure 'response-length-mismatch)
+                       (lambda () (fetch-file "truncated" #:sha #f)))
+            (for ([route (in-list '("duplicate-length" "unexpected-encoding"
+                                     "ambiguous-framing" "unsupported-transfer"))])
+              (check-exn (file-failure 'response-framing)
+                         (lambda () (fetch-file route #:sha #f))))
             (check-exn (file-failure 'byte-limit) (lambda () (fetch-file "artifact" #:limit 2)))
             (check-exn (file-failure 'byte-limit) (lambda () (fetch-file "close-delimited" #:limit 2)))
             (check-exn (file-failure 'digest-mismatch) (lambda () (fetch-file "artifact" #:sha (make-string 64 #\0))))

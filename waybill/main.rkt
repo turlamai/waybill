@@ -245,7 +245,8 @@
          (http-conn-sendrecv! conn
           (url->string (struct-copy url u [scheme #f] [host #f] [port #f]
                                     [user #f] [fragment #f]))
-          #:headers '("User-Agent: Waybill/1" "Accept-Encoding: identity")))
+          #:headers '("User-Agent: Waybill/1" "Accept-Encoding: identity")
+          #:content-decode '()))
        (values conn status headers in))
      who))
   (define next
@@ -381,9 +382,12 @@
              (define out (open-output-bytes))
              (call-with-https-response
               url
-              (lambda (in _headers)
-                (copy-limited! in out maximum #:who 'fetch-https-bytes
-                               #:progress-every maximum #:stall-seconds stall))
+              (lambda (in headers)
+                (define length (response-length 'fetch-https-bytes headers maximum))
+                (define count
+                  (copy-limited! in out maximum #:who 'fetch-https-bytes
+                                 #:progress-every maximum #:stall-seconds stall))
+                (check-response-length! 'fetch-https-bytes length count))
               context connect #:who 'fetch-https-bytes)
              (async-channel-put result (cons 'ok (bytes->immutable-bytes (get-output-bytes out))))))))
       (define outcome (wait-transfer-result 'fetch-https-bytes total result cancel))
@@ -396,22 +400,24 @@
 
 ;; Content-Length describes transport framing, not authenticated metadata.
 ;; Reject ambiguous or nonidentity framing rather than treating it as trust.
-(define (response-length headers maximum)
-  (define who 'fetch-https-file!)
-  (define (header-values name)
+(define (response-length who headers maximum)
+  (define (header-values pattern)
     (for/list ([h (in-list headers)]
-               #:when (regexp-match? name h))
-      (string-trim
-       (bytes->string/latin-1
-        (subbytes h (add1 (or (for/first ([b (in-bytes h)] [i (in-naturals)] #:when (= b 58)) i) 0)))))))
-  (define lengths (header-values #rx#"^(?i:content-length):"))
-  (define encodings (header-values #rx#"^(?i:content-encoding):"))
-  (define transfer-encodings (header-values #rx#"^(?i:transfer-encoding):"))
+               #:do [(define m (regexp-match pattern h))]
+               #:when m)
+      (string-trim (bytes->string/latin-1 (cadr m)))))
+  (define lengths (header-values #rx#"^(?i:content-length):(.*)$"))
+  (define encodings (header-values #rx#"^(?i:content-encoding):(.*)$"))
+  (define transfer-encodings (header-values #rx#"^(?i:transfer-encoding):(.*)$"))
   (unless (or (null? encodings)
               (and (null? (cdr encodings)) (string-ci=? (car encodings) "identity")))
     (transfer-error who 'response-framing #f "unsupported Content-Encoding"))
   (when (and (pair? lengths) (pair? transfer-encodings))
     (transfer-error who 'response-framing #f "ambiguous response framing"))
+  (unless (or (null? transfer-encodings)
+              (and (null? (cdr transfer-encodings))
+                   (string-ci=? (car transfer-encodings) "chunked")))
+    (transfer-error who 'response-framing #f "unsupported Transfer-Encoding"))
   (cond
     [(null? lengths) #f]
     [(and (null? (cdr lengths)) (regexp-match? #px"^[0-9]+$" (car lengths)))
@@ -420,6 +426,11 @@
        (transfer-error who 'byte-limit #f "response exceeds permitted byte limit"))
      length]
     [else (transfer-error who 'response-framing #f "invalid Content-Length")]))
+
+(define (check-response-length! who length count)
+  (when (and length (not (= count length)))
+    (transfer-error who 'response-length-mismatch #f
+                    "response length does not match Content-Length")))
 
 ;; For sidecars or release files without a signed size. The required digest
 ;; option makes the absence of an independently trusted digest explicit.
@@ -458,7 +469,7 @@
   (call-with-staged-download!
    who url destination context connect total cancel
    (lambda (in headers staged)
-     (define length (response-length headers maximum))
+     (define length (response-length who headers maximum))
      (define count
        (call-with-output-file staged
          #:exists 'error #:mode 'binary
@@ -466,8 +477,7 @@
            (copy-limited! in out maximum #:who who
                           #:on-progress progress #:progress-every progress-every
                           #:stall-seconds stall))))
-     (when (and length (not (= count length)))
-       (transfer-error who 'response-length-mismatch #f "response length does not match Content-Length"))
+     (check-response-length! who length count)
      (when (and digest (not (string-ci=? digest (artifact-sha256 staged))))
        (transfer-error who 'digest-mismatch #f "artifact SHA-256 does not match authenticated metadata"))
      (when (eq? (validate staged) #f)
