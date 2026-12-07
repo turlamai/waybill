@@ -34,13 +34,27 @@ the original structured exception and the delay before the next attempt.
 It runs only when another attempt is permitted, outside the protected
 attempt; its own failures propagate unchanged.
 
-Only deliberate connection, stall and total timeouts and HTTP statuses
-408, 502, 504 qualify by default. The predicate returns a boolean for any
-value. Cancellation, byte-limit, integrity, trust and URL policy failures,
+Deliberate connection, stall and total timeouts and HTTP statuses 408,
+502 and 504 qualify unless a supplied Retry-After is invalid. HTTP 429
+and 503 qualify only with a valid Retry-After. The predicate returns a
+boolean for any value; it does not inspect the caller's delay budget.
+Cancellation, byte-limit, integrity, trust and URL policy failures,
 unknown reasons, native TLS/network/filesystem failures and other HTTP
-statuses propagate unchanged. In particular 429 and 503 may require
-Retry-After handling, which is not supported here. The final retryable
-exception is re-raised unchanged if the attempt budget is exhausted.
+statuses propagate unchanged. The final retryable exception is re-raised
+unchanged if the attempt budget is exhausted.
+
+The HTTP failure accessor `exn:fail:waybill:transfer-retry-after` returns
+the requested delay in seconds (an exact nonnegative integer), false for
+an absent header, or the symbol `invalid` for an ambiguous, malformed or
+unsupported value. Delay-seconds and the three HTTP-date forms in RFC
+9110 section 5.6.7 are recognized. Dates use UTC and are measured against
+the local wall clock at response handling; past dates yield zero.
+Leap-second dates and dates outside the platform's supported range fail
+closed. Duplicate values are rejected. No raw header is retained.
+The actual wait is the greater of the exponential backoff and the server
+delay; if it exceeds the configured maximum delay, the original failure
+is propagated rather than retrying early. The callback receives this
+actual wait. This applies to failed responses, not redirect delays.
 
 Use a persistent cancellation event as described in
 [transfer cancellation](transfer-cancellation.md). Cancellation prevents
@@ -54,4 +68,4 @@ metadata verification, or other non-repeatable operations. Callbacks must
 be safe to repeat. The wrapper bounds the number of attempts and scheduled
 delays, not the runtime of arbitrary thunks or callbacks. Set per-attempt
 transfer deadlines and enforce any tighter end-to-end product budget in
-the caller. It does not implement resumable downloads or Retry-After.
+the caller. It does not implement resumable downloads or redirect Retry-After.

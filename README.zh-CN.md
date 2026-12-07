@@ -34,7 +34,7 @@ Waybill 主动报告的传输失败提供稳定的操作、原因及可选 HTTP 
 
 接收、下载及元数据获取均支持 `#:cancel-evt`（默认 `#f`），应使用持续就绪的事件，例如 `semaphore-peek-evt`。观察到取消后报告结构化 `cancelled` 异常，并阻止制品发布。参见[取消语义](docs/transfer-cancellation.md)。
 
-`call-with-transfer-retry` 是显式启用的有限重试封装，用于可重复执行的有界传输。它限制尝试次数、限制指数退避时间、支持取消事件，仅重试结构化超时及指定 HTTP 状态（408、502、504）。参见[重试策略](docs/transfer-retry.md)。
+`call-with-transfer-retry` 是显式启用的有限重试封装，用于可重复执行的有界传输。它限制尝试次数、限制指数退避时间、支持取消事件，仅重试结构化超时及指定 HTTP 状态（408、502、504；429/503 必须有有效 Retry-After）。服务器等待时间超过上限时不提前重试。参见[重试策略](docs/transfer-retry.md)。
 
 ### 有界元数据获取
 

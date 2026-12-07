@@ -24,6 +24,7 @@
         (define-values (_host port _remote-host _remote-port) (ssl-addresses listener #t))
         (define release-stalled-body (make-semaphore 0))
         (define retry-requests 0)
+        (define service-retry-requests 0)
         (define worker
           (thread
            (lambda ()
@@ -47,6 +48,15 @@
                         (if (= retry-requests 1)
                             (write-bytes #"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)
                             (write-bytes #"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc" out))]
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /service-retry " request))
+                        (set! service-retry-requests (add1 service-retry-requests))
+                        (if (= service-retry-requests 1)
+                            (write-bytes #"HTTP/1.1 503 Service Unavailable\r\nRetry-After: 0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)
+                            (write-bytes #"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc" out))]
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /bad-retry " request))
+                        (write-bytes #"HTTP/1.1 502 Bad Gateway\r\nRetry-After: invalid\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)]
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /no-retry-header " request))
+                        (write-bytes #"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)]
                        [(and (bytes? request) (regexp-match? #rx#"^GET /rate-limit " request))
                         (write-bytes #"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)]
                        [(and (bytes? request) (regexp-match? #rx#"^GET /missing " request))
@@ -139,9 +149,20 @@
              #"abc")
             (check-equal? retry-requests 2)
             (check-equal? retry-statuses '((1 502 0)))
+            (check-equal?
+             (call-with-transfer-retry
+              (lambda () (fetch "service-retry"))
+              #:initial-delay-seconds 0
+              #:on-retry
+              (lambda (_number failure delay)
+                (check-equal? (exn:fail:waybill:transfer-http-status failure) 503)
+                (check-equal? (exn:fail:waybill:transfer-retry-after failure) 0)
+                (check-equal? delay 0)))
+             #"abc")
+            (check-equal? service-retry-requests 2)
             (define no-retry-count 0)
-            (for ([route (in-list '("missing" "rate-limit"))]
-                  [status (in-list '(404 429))])
+            (for ([route (in-list '("missing" "bad-retry" "no-retry-header"))]
+                  [status (in-list '(404 502 503))])
               (check-exn (lambda (e)
                            (and (exn:fail:waybill:transfer? e)
                                 (equal? status (exn:fail:waybill:transfer-http-status e))
@@ -151,7 +172,21 @@
                             (lambda () (set! no-retry-count (add1 no-retry-count))
                                        (fetch route))
                             #:initial-delay-seconds 0))))
-            (check-equal? no-retry-count 2)
+            (check-equal? no-retry-count 3)
+            ;; A valid server delay larger than the local budget is not
+            ;; shortened, even if another attempt would otherwise fit.
+            (define rate-count 0)
+            (check-exn
+             (lambda (e)
+               (and (retryable-transfer-failure? e)
+                    (equal? 429 (exn:fail:waybill:transfer-http-status e))
+                    (equal? 60 (exn:fail:waybill:transfer-retry-after e))))
+             (lambda ()
+               (call-with-transfer-retry
+                (lambda () (set! rate-count (add1 rate-count)) (fetch "rate-limit"))
+                #:initial-delay-seconds 0 #:maximum-delay-seconds 2
+                #:on-retry (lambda _ (error 'test "must not retry early")))))
+            (check-equal? rate-count 1)
             (define digest "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
             (define (fetch-file route #:limit [limit 3] #:sha [sha digest]
                                 #:validate [validate void] #:progress [progress void]

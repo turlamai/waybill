@@ -1,26 +1,35 @@
 #lang racket/base
 
 ;; Transfer primitives adapted from Rivet (MIT), revision 36954cb1f19cf28bd0fb7b53696d81db5a55365e.
-(require racket/file racket/path racket/port racket/string net/url net/http-client openssl racket/async-channel)
+(require racket/file racket/path racket/port racket/string net/url net/http-client openssl racket/async-channel
+         "private/retry-after.rkt")
 (provide receive-artifact! verify-artifact! download-artifact!
          fetch-https-bytes fetch-https-file!
          exn:fail:waybill:transfer?
          exn:fail:waybill:transfer-operation
          exn:fail:waybill:transfer-reason
          exn:fail:waybill:transfer-http-status
+         exn:fail:waybill:transfer-retry-after
          retryable-transfer-failure? call-with-transfer-retry)
 
 ;; Deliberate protocol, limit and integrity failures have stable machine
 ;; readable reasons. Do not infer causes of arbitrary native exceptions or
 ;; wrap caller callbacks: their existing exception contracts still apply.
-(struct exn:fail:waybill:transfer exn:fail (operation reason http-status)
+(struct exn:fail:waybill:transfer exn:fail (operation reason http-status retry-after)
   #:transparent)
 
 (define (transfer-error who reason status message . args)
   (raise (exn:fail:waybill:transfer
           (format "~a: ~a" who (apply format message args))
           (current-continuation-marks)
-          who reason status)))
+          who reason status #f)))
+
+(define (http-transfer-error who code headers)
+  (raise (exn:fail:waybill:transfer
+          (format "~a: unexpected HTTP status: ~a" who code)
+          (current-continuation-marks)
+          who (if code 'http-status 'invalid-http-status) code
+          (parse-retry-after headers))))
 
 ;; The event must remain ready after cancellation (e.g. semaphore-peek-evt).
 ;; Do not consume a one-shot message or break a caller-owned thread.
@@ -261,8 +270,7 @@
               [(equal? code 200)
                (consume in headers)
                #f]
-              [else (transfer-error who (if code 'http-status 'invalid-http-status) code
-                                    "unexpected HTTP status: ~a" code)]))
+              [else (http-transfer-error who code headers)]))
           (lambda () (close-input-port in))))
       (lambda () (http-conn-close! conn))))
   (when next
@@ -466,14 +474,19 @@
        (transfer-error who 'validation-rejected #f "caller rejected artifact")))))
 
 ;; Conservative, opt-in retry policy. No guessing from exception messages.
-;; 429/503 can require Retry-After, which the transfer API does not expose.
+;; Never ignore an invalid server delay or shorten a valid one.
 (define (retryable-transfer-failure? value)
   (and (exn:fail:waybill:transfer? value)
        (case (exn:fail:waybill:transfer-reason value)
          [(connect-timeout stall-timeout total-timeout) #t]
          [(http-status)
-          (and (memv (exn:fail:waybill:transfer-http-status value)
-                     '(408 502 504)) #t)]
+          (define status (exn:fail:waybill:transfer-http-status value))
+          (define delay (exn:fail:waybill:transfer-retry-after value))
+          (cond
+            [(eq? delay 'invalid) #f]
+            [(memv status '(408 502 504)) #t]
+            [(memv status '(429 503)) (exact-nonnegative-integer? delay)]
+            [else #f])]
          [else #f])))
 
 (define (finite-nonnegative-real? value)
@@ -504,12 +517,16 @@
     (check-cancelled! who cancel)
     (with-handlers ([retryable-transfer-failure?
                      (lambda (failure)
-                       (if (>= number maximum-attempts)
+                       (define requested (exn:fail:waybill:transfer-retry-after failure))
+                       (define wait (if (exact-nonnegative-integer? requested)
+                                        (max requested delay)
+                                        delay))
+                       (if (or (>= number maximum-attempts) (> wait maximum-delay))
                            (raise failure)
                            (begin
                              (check-cancelled! who cancel)
-                             (on-retry number failure delay)
-                             (when (sync/timeout/enable-break delay cancel)
+                             (on-retry number failure wait)
+                             (when (sync/timeout/enable-break wait cancel)
                                (raise-cancelled who))
                              (loop (add1 number)
                                    (min maximum-delay (* 2 delay))))))])

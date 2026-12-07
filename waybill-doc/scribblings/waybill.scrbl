@@ -73,11 +73,17 @@ may stop worker-owned callbacks; they must tolerate interruption.
 
 @tt{retryable-transfer-failure?} accepts any value and returns true only
 for structured connection, stall or total timeouts and HTTP statuses
-408, 502 and 504. @tt{call-with-transfer-retry} accepts a zero-argument
+408, 502 and 504 without an invalid Retry-After, or 429 and 503 with
+a valid Retry-After. @tt{exn:fail:waybill:transfer-retry-after} returns
+exact nonnegative seconds, false for absent, or @tt{invalid} for an
+unusable value. @tt{call-with-transfer-retry} accepts a zero-argument
 thunk that performs a fresh, bounded, repeatable transfer. Optional
 @tt{#:maximum-attempts} defaults to 3 (including the initial attempt);
 @tt{#:initial-delay-seconds} and @tt{#:maximum-delay-seconds} default to
-0.25 and 2. Delays double up to the cap. @tt{#:cancel-evt} cooperates
+0.25 and 2. Delays double up to the cap. A server delay increases
+the wait but is never shortened: if the actual delay exceeds the cap,
+the original failure is raised. The callback receives the actual wait.
+@tt{#:cancel-evt} cooperates
 between attempts and during backoff; pass the same event to the transfer
 itself. @tt{#:on-retry} receives the failed attempt number, original
 exception and next delay in seconds. The last failure is re-raised.

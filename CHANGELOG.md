@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Honor valid HTTP Retry-After delays for eligible failed responses and propagate invalid or over-budget requests without retrying early.
+
 - Add bounded streaming HTTPS file retrieval for sidecars without a signed size, explicit digest policy, framing checks and shared atomic staging.
 
 - Add an opt-in bounded transfer retry policy with conservative structured-failure classification, capped exponential backoff, retry observation and cancellation.

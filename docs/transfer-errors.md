@@ -50,4 +50,4 @@ authorize automatic retries: trust, integrity and policy failures must
 not be retried as transient network errors, and even retryable-looking
 timeouts require a caller-owned bounded retry and cancellation policy.
 
-For explicit opt-in retries, see [bounded transfer retry](transfer-retry.md).
+HTTP failure exceptions additionally expose `exn:fail:waybill:transfer-retry-after` (nonnegative exact seconds, `#f` for absent, or `invalid` for unusable values). For explicit opt-in retries, see [bounded transfer retry](transfer-retry.md).
