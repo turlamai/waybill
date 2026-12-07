@@ -321,3 +321,10 @@ parent and process coordination. @tt{update-status} is a read-only
 snapshot of journal phase and reserved transaction markers, not a lock
 or recovery authorization. No native package manager, automatic process
 control, directory installation or journal recovery is exposed here.
+The @tt{recover-file} command requires explicit quiescence and either
+@tt{absent} or a trusted size/digest for the expected survivor.
+It checks the prospective surviving file under the lifecycle lock before
+raw transaction recovery and verifies the final state afterward.
+Conflicting or malformed markers, unexplained missing installations,
+and unfinished lifecycle journals are rejected. This is not an
+arbitrary rollback to a historical version.

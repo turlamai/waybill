@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add guarded raw single-file transaction recovery with explicit quiescence and authenticated expected survivor; refuse lifecycle and opposite-kind conflicts.
+
 - Add authenticated unmanaged single-file install/removal with explicit quiescence and expected prior state, plus read-only update status in the Agent CLI.
 
 - Expose staged Authenticode and DMG signing/notarization in machine mode, and report signing executable availability without inspecting credentials.

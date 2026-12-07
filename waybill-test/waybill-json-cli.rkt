@@ -36,7 +36,7 @@
                       "build-snap" "build-pacman" "build-msi" "build-nsis"
                       "build-msix" "build-msix-bundle" "build-dmg" "build-pkg" "doctor"
                       "verify-envelope" "sign-gpg" "sign-authenticode" "sign-notarize-dmg"
-                      "install-file" "uninstall-file" "update-status"))
+                      "install-file" "uninstall-file" "update-status" "recover-file"))
       (define archive-cap (list-ref (hash-ref caps 'commands) 3))
       (check-true (hash-ref archive-cap 'requires_native_tools))
       (check-true (hash-ref archive-cap 'trusted_inputs_required))

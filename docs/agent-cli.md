@@ -311,6 +311,34 @@ snapshot during concurrent activity. The status query cannot authorize
 recovery or guarantee that the destination is safe to modify. A persistent
 lock file by itself is not an unfinished transaction. No arbitrary
 callback, shell command, automatic restart, native installation or
-journal recovery is exposed. Process-interruption recovery remains an
-explicit library operation with product-specific reconciliation; the
-transaction does not promise power-loss durability.
+journal recovery is exposed. The transaction does not promise power-loss
+durability.
+
+### Explicit raw file recovery
+
+```sh
+raco waybill --json recover-file DESTINATION quiescent absent
+raco waybill --json recover-file DESTINATION quiescent SIZE SHA256
+```
+
+Only use this command for a caller-owned unmanaged installation and
+its trusted transaction markers, with the application confirmed stopped.
+The expected state is the state *after recovery*, not necessarily the
+current installed file. Under the shared lifecycle lock, Waybill predicts
+the survivor from the raw transaction markers and validates its size
+and digest before invoking the existing recovery primitive. For a pending
+replacement or removal this may be the backup; for committed cleanup it
+is the installed file. Explicit absence is permitted for a fresh rollback,
+committed removal or already-absent clean state. Unexplained lone backups,
+invalid marker contents, unexpected path kinds, directory transactions
+and unfinished lifecycle journals are rejected before mutating the
+transaction. After recovery, the final state is checked again.
+
+The result contains outcome (clean, rolled-back or removed) and
+survivor_verified (true only for a verified file). A mismatch before
+recovery preserves the existing transaction files. A failure after
+recovery may mean the transaction has already changed; inspect status
+rather than assuming rollback. There is no automatic restart or
+historical-version retention. A journaled update requires product-specific
+quiescence and reconciliation using the existing library API; the raw
+command never bypasses this requirement.

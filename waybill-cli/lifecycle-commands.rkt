@@ -19,7 +19,12 @@
            'mutates_files #t 'unmanaged_only #t 'quiescence_required #t
            'authenticated_metadata_required #t)
    (hasheq 'name "update-status"
-           'arguments '("DESTINATION") 'mutates_files #f)))
+           'arguments '("DESTINATION") 'mutates_files #f)
+   (hasheq 'name "recover-file"
+           'arguments '("DESTINATION" "quiescent")
+           'argument_alternatives '(("absent") ("SIZE" "SHA256"))
+           'mutates_files #t 'unmanaged_only #t 'quiescence_required #t
+           'authenticated_metadata_required #t)))
 
 (define (verified size digest)
   (lambda (p)
@@ -63,6 +68,72 @@
             (uninstall-file! target #:check (verified size digest)))))))
   (hasheq 'command "uninstall-file" 'outcome (symbol->string outcome)))
 
+;; Predict only the survivor of a valid raw file transaction. Refuse an
+;; inconsistent state before calling the mutating recovery primitive.
+;; Hold the same lifecycle lock throughout; a journaled update is rejected
+;; by the lock wrapper, so product reconciliation cannot be bypassed.
+(define (recovery-survivor target)
+  (define ps (transaction-paths target 'file))
+  (define staged (list-ref ps 0))
+  (define backup (list-ref ps 1))
+  (define pending (list-ref ps 2))
+  (define journal (list-ref ps 3))
+  (define removed (list-ref ps 4))
+  (for ([p (in-list (cons target ps))])
+    (when (and (present? p) (not (regular? p)))
+      (error 'recover-file "unexpected non-regular transaction path")))
+  (define (marker path)
+    (call-with-input-file path (lambda (in) (read-bytes 8 in)) #:mode 'binary))
+  (cond
+    [(regular? removed)
+     (unless (and (equal? (marker removed) #"remove")
+                  (not (ormap present? (list target staged pending journal))))
+       (error 'recover-file "invalid committed removal state"))
+     #f]
+    [(regular? pending)
+     (define mode (marker pending))
+     (cond
+       [(equal? mode #"replace")
+        (cond [(regular? backup) backup]
+              [(regular? target) target]
+              [else (error 'recover-file "missing previous installation")])]
+       [(equal? mode #"remove")
+        (when (or (present? staged) (present? journal)
+                  (equal? (regular? target) (regular? backup)))
+          (error 'recover-file "invalid pending removal state"))
+        (if (regular? backup) backup target)]
+       [(equal? mode #"fresh")
+        (when (present? backup)
+          (error 'recover-file "unexpected backup for fresh installation"))
+        #f]
+       [else (error 'recover-file "invalid transaction marker")])]
+    [else
+     (when (and (regular? backup) (not (regular? target)))
+       (error 'recover-file "backup exists without installed file"))
+     (and (regular? target) target)]))
+
+(define (confirm-survivor survivor expected)
+  (cond
+    [expected
+     (unless (and survivor (regular? survivor))
+       (error 'recover-file "expected surviving regular installation"))
+     ((verified (car expected) (cdr expected)) survivor)]
+    [survivor (error 'recover-file "expected absent installation")]))
+
+(define (recover destination expected)
+  (define target (normal destination))
+  (define outcome
+    (with-lifecycle-lock target
+      (lambda ()
+        (reject-opposite! target)
+        (confirm-survivor (recovery-survivor target) expected)
+        (define result
+          (call-with-nested-install target (lambda () (recover-file-install! target))))
+        (confirm-survivor (and (present? target) target) expected)
+        result)))
+  (hasheq 'command "recover-file" 'outcome (symbol->string outcome)
+          'survivor_verified (and expected #t)))
+
 (define (status destination)
   (define target (normal destination))
   (define phase (pending-update-phase target))
@@ -84,4 +155,8 @@
     [(list "uninstall-file" destination size digest "quiescent")
      (uninstall destination (size-value size) (digest-value digest))]
     [(list "update-status" destination) (status destination)]
+    [(list "recover-file" destination "quiescent" "absent")
+     (recover destination #f)]
+    [(list "recover-file" destination "quiescent" size digest)
+     (recover destination (cons (size-value size) (digest-value digest)))]
     [_ #f]))
