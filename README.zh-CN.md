@@ -22,6 +22,10 @@ raco pkg install waybill
 
 支持 DEB、RPM、AppImage、Flatpak、Snap、Pacman、MSI、NSIS、MSIX、MSIX Bundle、DMG、组件 PKG 及可移植归档。`raco waybill --help` 列出校验、下载及全部 13 个打包与归档构建命令。库接口位于 `waybill/packaging/`。
 
+### Agent 命令行接口
+
+`raco waybill --json capabilities` 提供带版本的机器可读命令能力描述。`--json verify` 与 `--json download` 沿用位置参数；`--json request` 从标准输入读取有界 JSON 请求。JSON 模式输出单个结果对象、稳定错误码与退出码，不暴露原生异常文本。其他命令保留原有人类可读接口。参见 [Agent CLI 协议](docs/agent-cli.md)。
+
 ## API
 
 `download-artifact!` 通过 HTTPS 获取制品；`receive-artifact!` 接收调用者提供的输入端口；`verify-artifact!` 校验现有文件。调用者负责认证元数据，提供大小、SHA-256 和可选签名验证回调。回调返回 `#f` 或抛出异常时拒绝制品。通过全部验证后才替换目标文件。访问私有 HTTPS 服务时，可通过库的 `#:trusted-ca-file` 参数，或在 `raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES` 后追加 `--ca-file PEM_FILE`。指定的 PEM 根证书仅替代本次下载的默认信任根，证书及主机名验证仍为强制要求。HTTPS 下载还支持 `#:connect-timeout-seconds`，限制每一跳连接及响应头阶段，默认 `#f`，独立于传输停滞与总超时。停滞超时必须为有限正数秒，总超时必须为有限正数秒或 `#f`；非法参数在创建暂存文件或访问网络前被拒绝。参见[超时说明](docs/https-connection-deadline.md)。`waybill/manifest/ed25519` 提供签名发布清单验证；`waybill/channel` 和 `waybill/selection` 提供版本资格及制品选择，调用方必须先认证发布清单。

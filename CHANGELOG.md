@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a versioned JSON CLI protocol for command discovery, artifact verification and download, bounded stdin requests and stable exit statuses.
+
 - Honor valid HTTP Retry-After delays for eligible failed responses and propagate invalid or over-budget requests without retrying early.
 
 - Add bounded streaming HTTPS file retrieval for sidecars without a signed size, explicit digest policy, framing checks and shared atomic staging.

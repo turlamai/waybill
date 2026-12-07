@@ -8,6 +8,22 @@ Waybill packages, signs, transfers and installs software artifacts using
 authenticated metadata supplied by the caller. It is independent of Rivet
 and Glaze.
 
+@section{Agent CLI}
+
+@tt{raco waybill --json capabilities} discovers the version 1 JSON
+protocol and supported commands. @tt{--json verify} and
+@tt{--json download} accept the original positional arguments;
+@tt{--json request} reads one JSON request object of at most 65536 bytes
+from standard input through EOF. A request contains the fields
+@tt{schema_version} (1), @tt{command}, and @tt{args} (an array of
+strings). Output is one JSON result object with @tt{schema_version},
+@tt{ok}, and either @tt{result} or @tt{error}. Exit codes are 0 for
+success, 2 for invalid requests, 3 for deliberate transfer failures,
+and 4 for other operational failures. Native exception messages are
+not included in machine output. Only advertised commands support this
+mode; human-mode packaging commands are unchanged. Callers must
+authenticate metadata before verifying or downloading artifacts.
+
 @section{API}
 
 @tt{download-artifact!} accepts an HTTPS URL and destination.
