@@ -36,12 +36,19 @@
                               #:total-timeout-seconds 30)))
       ;; A different connection to the same listener can remain queued;
       ;; neither queued TLS handshake may bypass the fetch deadlines.
-      (check-exn #rx"fetch-https-bytes: connection/response header deadline exceeded"
+      (define (fetch-failure reason message)
+        (lambda (e)
+          (and (exn:fail:waybill:transfer? e)
+               (eq? 'fetch-https-bytes (exn:fail:waybill:transfer-operation e))
+               (eq? reason (exn:fail:waybill:transfer-reason e))
+               (not (exn:fail:waybill:transfer-http-status e))
+               (regexp-match? message (exn-message e)))))
+      (check-exn (fetch-failure 'connect-timeout #rx"fetch-https-bytes: connection/response header deadline exceeded")
                  (lambda ()
                    (fetch-https-bytes url #:maximum-bytes 3
                                       #:connect-timeout-seconds 0.25
                                       #:total-timeout-seconds 5)))
-      (check-exn #rx"fetch-https-bytes: fetch deadline exceeded"
+      (check-exn (fetch-failure 'total-timeout #rx"fetch-https-bytes: fetch deadline exceeded")
                  (lambda ()
                    (fetch-https-bytes url #:maximum-bytes 3
                                       #:connect-timeout-seconds 5

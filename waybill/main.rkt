@@ -3,7 +3,23 @@
 ;; Transfer primitives adapted from Rivet (MIT), revision 36954cb1f19cf28bd0fb7b53696d81db5a55365e.
 (require racket/file racket/path racket/port racket/string net/url net/http-client openssl racket/async-channel)
 (provide receive-artifact! verify-artifact! download-artifact!
-         fetch-https-bytes)
+         fetch-https-bytes
+         exn:fail:waybill:transfer?
+         exn:fail:waybill:transfer-operation
+         exn:fail:waybill:transfer-reason
+         exn:fail:waybill:transfer-http-status)
+
+;; Deliberate protocol, limit and integrity failures have stable machine
+;; readable reasons. Do not infer causes of arbitrary native exceptions or
+;; wrap caller callbacks: their existing exception contracts still apply.
+(struct exn:fail:waybill:transfer exn:fail (operation reason http-status)
+  #:transparent)
+
+(define (transfer-error who reason status message . args)
+  (raise (exn:fail:waybill:transfer
+          (format "~a: ~a" who (apply format message args))
+          (current-continuation-marks)
+          who reason status)))
 
 (define (finite-positive-real? value)
   (and (real? value) (positive? value) (< value +inf.0)))
@@ -59,16 +75,16 @@
                                 (or total-deadline never-evt)))
     (cond
       [(eq? count 'stall)
-       (error who "download stalled: no bytes for ~a seconds" stall-seconds)]
+       (transfer-error who 'stall-timeout #f "download stalled: no bytes for ~a seconds" stall-seconds)]
       [(eq? count 'total)
-       (error who "download exceeded its ~a second total deadline" total-seconds)]
+       (transfer-error who 'total-timeout #f "download exceeded its ~a second total deadline" total-seconds)]
       [(eof-object? count)
        (unless (= last-reported total) (on-progress total))
        total]
       [else
        (define next (+ total count))
        (when (> next limit)
-         (error who "response exceeds permitted byte limit"))
+         (transfer-error who 'byte-limit #f "response exceeds permitted byte limit"))
        (write-bytes buffer out 0 count)
        (when (>= (- next last-reported) progress-every)
          (on-progress next)
@@ -80,7 +96,7 @@
 ;; signature verifier. No manifest or installation policy belongs here.
 (define (verify-artifact! path size digest #:validate [validate void])
   (unless (= (file-size path) size)
-    (error 'verify-artifact! "artifact size does not match authenticated metadata"))
+    (transfer-error 'verify-artifact! 'size-mismatch #f "artifact size does not match authenticated metadata"))
   (define actual
     (call-with-input-file path
       (lambda (in)
@@ -90,9 +106,9 @@
                  (if (= (string-length h) 1) (string-append "0" h) h))))
       #:mode 'binary))
   (unless (string-ci=? actual digest)
-    (error 'verify-artifact! "artifact SHA-256 does not match authenticated metadata"))
+    (transfer-error 'verify-artifact! 'digest-mismatch #f "artifact SHA-256 does not match authenticated metadata"))
   (when (eq? (validate path) #f)
-    (error 'verify-artifact! "caller rejected artifact"))
+    (transfer-error 'verify-artifact! 'validation-rejected #f "caller rejected artifact"))
   path)
 
 (define (receive-artifact! in destination
@@ -106,7 +122,7 @@
   (check-transfer-timeouts 'receive-artifact! stall total)
   (unless (and (exact-nonnegative-integer? size)
                (exact-nonnegative-integer? maximum) (<= size maximum))
-    (error 'receive-artifact! "artifact size exceeds configured limit or is invalid"))
+    (transfer-error 'receive-artifact! 'invalid-size-limit #f "artifact size exceeds configured limit or is invalid"))
   (unless (and (string? digest) (regexp-match? #px"^[0-9a-fA-F]{64}$" digest))
     (raise-argument-error 'receive-artifact! "64-digit SHA-256 hex string" digest))
   (unless (or (not progress-every) (exact-positive-integer? progress-every))
@@ -163,7 +179,7 @@
             (lambda results (async-channel-put ready (cons 'ok results)))))))
      (define outcome (sync/timeout/enable-break seconds ready))
      (unless outcome
-       (error who "connection/response header deadline exceeded (~a seconds)" seconds))
+       (transfer-error who 'connect-timeout #f "connection/response header deadline exceeded (~a seconds)" seconds))
      (if (eq? (car outcome) 'error)
          (raise (cdr outcome))
          (apply values (cdr outcome)))]))
@@ -173,7 +189,7 @@
   (define u (string->url url-string))
   (unless (and (equal? (url-scheme u) "https") (url-host u)
                (not (url-user u)))
-    (error who (if (eq? who 'download-artifact!)
+    (transfer-error who 'url-policy #f (if (eq? who 'download-artifact!)
                    "artifact URL must use HTTPS without userinfo"
                    "URL must use HTTPS without userinfo")))
   (define-values (conn status headers in)
@@ -201,17 +217,18 @@
             (cond
               [(memv code '(301 302 303 307 308))
                (unless (positive? remaining)
-                 (error who "redirect limit exceeded"))
+                 (transfer-error who 'redirect-limit code "redirect limit exceeded"))
                (define location
                  (for/or ([h (in-list headers)])
                    (define match (regexp-match #rx#"^(?i:location):[ \t]*(.*)$" h))
                    (and match (string-trim (bytes->string/latin-1 (cadr match))))))
-               (unless location (error who "redirect lacks Location"))
+               (unless location (transfer-error who 'redirect-location code "redirect lacks Location"))
                (url->string (combine-url/relative u location))]
               [(equal? code 200)
                (consume in)
                #f]
-              [else (error who "unexpected HTTP status: ~a" code)]))
+              [else (transfer-error who (if code 'http-status 'invalid-http-status) code
+                                    "unexpected HTTP status: ~a" code)]))
           (lambda () (close-input-port in))))
       (lambda () (http-conn-close! conn))))
   (when next
@@ -232,7 +249,7 @@
     (raise-argument-error 'download-artifact! "(or/c #f exact-positive-integer?)" progress-every))
   (unless (and (exact-nonnegative-integer? size)
                (exact-nonnegative-integer? maximum) (<= size maximum))
-    (error 'download-artifact! "artifact size exceeds configured limit or is invalid"))
+    (transfer-error 'download-artifact! 'invalid-size-limit #f "artifact size exceeds configured limit or is invalid"))
   (unless (and (string? digest) (regexp-match? #px"^[0-9a-fA-F]{64}$" digest))
     (raise-argument-error 'download-artifact! "64-digit SHA-256 hex string" digest))
   (unless (or (not trusted-ca-file) (path-string? trusted-ca-file))
@@ -266,7 +283,7 @@
               context connect)
              (async-channel-put result (cons 'ok staged))))))
       (define outcome (sync/timeout/enable-break total result))
-      (unless outcome (error 'download-artifact! "download deadline exceeded"))
+      (unless outcome (transfer-error 'download-artifact! 'total-timeout #f "download deadline exceeded"))
       (when (eq? (car outcome) 'error) (raise (cdr outcome)))
       (custodian-shutdown-all owner)
       (rename-file-or-directory staged target #t)
@@ -314,7 +331,7 @@
               context connect #:who 'fetch-https-bytes)
              (async-channel-put result (cons 'ok (bytes->immutable-bytes (get-output-bytes out))))))))
       (define outcome (sync/timeout/enable-break total result))
-      (unless outcome (error 'fetch-https-bytes "fetch deadline exceeded"))
+      (unless outcome (transfer-error 'fetch-https-bytes 'total-timeout #f "fetch deadline exceeded"))
       (if (eq? (car outcome) 'error)
           (raise (cdr outcome))
           (cdr outcome)))

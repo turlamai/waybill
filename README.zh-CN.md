@@ -28,6 +28,10 @@ raco pkg install waybill
 
 `verify-ed25519-envelope` 与 `verify-signed-envelope` 均支持 `#:maximum-bytes`（正精确整数，默认 4 MiB），用于限制整个编码后的签名清单。超限时在查找公钥、验证签名或解析载荷前拒绝输入；输入端口及 I/O 超时由调用方管理。
 
+### 结构化传输错误
+
+Waybill 主动报告的传输失败提供稳定的操作、原因及可选 HTTP 状态字段，可通过 `exn:fail:waybill:transfer?` 及其访问器获取。原有错误文本及 `exn:fail?` 处理方式保持兼容；原生 TLS、文件系统与调用方回调异常不重新分类。实现重试前请参见[传输错误](docs/transfer-errors.md)。
+
 ### 有界元数据获取
 
 `fetch-https-bytes` 将小型元数据获取为不可变字节串，要求指定 `#:maximum-bytes`，并提供有限的连接、传输停滞及总超时。每次重定向均强制 HTTPS 及主机名验证。返回字节不代表签名清单已经认证，调用方仍须验证签名后再解析。参见[有界元数据获取](docs/bounded-metadata-fetch.md)。
