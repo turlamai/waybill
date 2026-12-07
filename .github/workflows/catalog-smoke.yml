@@ -17,7 +17,7 @@ on:
     branches: [main]
     paths: ['.github/workflows/catalog-smoke.yml', 'info.rkt', 'waybill/**', 'waybill-cli/**']
   pull_request:
-    paths: ['.github/workflows/catalog-smoke.yml', 'info.rkt']
+    paths: ['.github/workflows/catalog-smoke.yml', 'info.rkt', 'waybill-cli/**', 'waybill-test/waybill-json-cli-process.rkt']
   schedule:
     - cron: '43 4 * * *'
 

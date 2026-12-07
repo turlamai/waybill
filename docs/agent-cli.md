@@ -52,3 +52,12 @@ values, not that Waybill authenticated the metadata or checked platform
 signatures. Native packaging and lifecycle commands, streaming progress
 events, and JSON-configurable deadlines are not part of version 1's initial
 command surface. They can be added explicitly through capability discovery.
+
+## Process-level acceptance
+
+The regression suite invokes the actual installed `raco waybill --json`
+command in a subprocess, with separate file-backed stdin, stdout and
+stderr. It checks discovery, a successful positional and stdin request,
+all four documented exit statuses, single-object output framing and
+unchanged artifact content. CLI changes also trigger exact-commit
+independent installation in the catalog consumer smoke workflow.
