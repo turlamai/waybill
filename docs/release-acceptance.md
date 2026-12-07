@@ -117,10 +117,13 @@ and download. These additions do not establish consumer feed-format,
 installation or signing parity.
 
 Keep the version change on a preparation branch until #71–75 are
-qualified and merged. Review the final candidate against main, and
-run the source matrix, independent candidate installation, installed
-CLI subprocess tests and Windows native qualification on the version
-PR. The version PR is not publication. On merge, the automatic
+qualified and merged. A stacked version PR may run candidate checks
+before those dependencies merge, but must not be merged prematurely.
+Retarget it to main after the dependency chain is merged and verify
+that the final merge candidate matches the qualified tree. Run the
+source matrix, independent candidate installation, installed CLI
+subprocess tests and Windows native qualification on the version PR.
+The version PR is not publication. On merge, the automatic
 release workflow repeats the full exact-commit gates, including
 catalog checksum matching, before creating the stable tag and release.
 Do not publish a tag manually to bypass queued or failed checks.
