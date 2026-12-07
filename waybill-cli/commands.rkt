@@ -26,6 +26,8 @@
   (match (vector->list args)
     [(list "--json" rest ...)
      (run-json-cli rest)]
+    [(list "--json-events" rest ...)
+     (run-json-cli rest #:events? #t)]
     [(list "verify" path size digest)
      (verify-artifact! path (size-value size) digest)
      (displayln "Artifact verified.")]
@@ -91,6 +93,7 @@
     [(list (or "--help" "-h" "help"))
      (displayln "Usage: raco waybill verify FILE SIZE SHA256")
      (displayln "       raco waybill --json capabilities | verify FILE SIZE SHA256 | download HTTPS_URL FILE SIZE SHA256 MAX_BYTES [--ca-file PEM_FILE] | request")
+     (displayln "       raco waybill --json-events COMMAND [ARGS...]  (newline-delimited progress and result)")
      (displayln "       raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES [--ca-file PEM_FILE]")
      (displayln "       raco waybill build-deb ROOT DESTINATION")
      (displayln "       raco waybill build-rpm ROOT SPEC DESTINATION")

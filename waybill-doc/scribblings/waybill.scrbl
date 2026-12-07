@@ -21,7 +21,15 @@ strings). Output is one JSON result object with @tt{schema_version},
 success, 2 for invalid requests, 3 for deliberate transfer failures,
 and 4 for other operational failures. Native exception messages are
 not included in machine output. Only advertised commands support this
-mode; human-mode packaging commands are unchanged. Callers must
+mode; human-mode packaging commands are unchanged.
+The optional @tt{--json-events} mode emits newline-delimited JSON
+records, flushed individually: zero or more @tt{download-progress}
+events with @tt{bytes_received} and @tt{expected_bytes}, then one
+@tt{result} record with the same success or error envelope and an
+@tt{event} field. Progress reports received bytes, not verification
+or publication. The process exit statuses are unchanged. Consumers
+must continuously drain stdout; the progress handoff is synchronous
+and a blocked output consumer may delay process completion. Callers must
 authenticate metadata before verifying or downloading artifacts.
 
 @section{API}

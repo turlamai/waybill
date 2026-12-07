@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add opt-in newline-delimited Agent download progress events with flushed, single-writer output and a terminal JSON result; preserve ordinary JSON mode.
+
 ## 0.3
 
 - Reject truncated declared-length metadata and sidecar responses; share framing checks and disable transparent HTTP content decoding.

@@ -49,9 +49,42 @@ network deadlines are 10, 60 and 1800 seconds. No retries are automatic.
 The caller must authenticate metadata before invoking verify or download.
 The result's verified field means size and SHA-256 matched the supplied
 values, not that Waybill authenticated the metadata or checked platform
-signatures. Native packaging and lifecycle commands, streaming progress
-events, and JSON-configurable deadlines are not part of version 1's initial
-command surface. They can be added explicitly through capability discovery.
+signatures. Native packaging and lifecycle commands and JSON-configurable deadlines
+are not part of the current machine command surface.
+
+## Opt-in progress events
+
+Capability discovery advertises `output_modes`: `json` and `json-events`.
+Use the latter instead of `--json` to receive newline-delimited records:
+
+```sh
+raco waybill --json-events download HTTPS_URL FILE SIZE SHA256 MAX_BYTES
+```
+
+```json
+{"schema_version":1,"event":"download-progress","bytes_received":0,"expected_bytes":3}
+{"schema_version":1,"event":"download-progress","bytes_received":3,"expected_bytes":3}
+{"schema_version":1,"event":"result","ok":true,"result":{"command":"download","verified":true,"size":3}}
+```
+
+Every record is flushed independently. Progress is emitted once at zero,
+at intervals of at least the greater of 65536 bytes and one percent
+of the expected size (rounded up), and at the final received byte count.
+A zero-byte transfer may emit only one progress event. A failed transfer
+can emit no progress or partial progress; even a complete byte count
+does not imply digest verification or publication. Only the terminal
+result and process exit status indicate success. All supported commands,
+including the stdin request transport, work in either output mode.
+Commands other than download emit only the terminal record. Error
+records retain the same error envelope and exit codes.
+
+Read stdout continuously, one line at a time. The event stream has one
+writer on the invoking thread; a synchronous progress handoff prevents
+an unbounded record queue and avoids a cancelled network worker
+interrupting a JSON write. A blocked or broken output consumer may
+delay or prevent completion; process interruption or a broken pipe
+may omit the terminal record. No retries are implicit. Ordinary
+`--json` remains a single result object with no event field.
 
 ## Process-level acceptance
 

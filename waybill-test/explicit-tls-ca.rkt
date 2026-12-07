@@ -1,6 +1,6 @@
 #lang racket/base
 (module+ test
-  (require rackunit racket/file racket/path racket/system racket/tcp racket/port
+  (require rackunit racket/file racket/path racket/system racket/tcp racket/port racket/list
            openssl json (prefix-in ed: ed25519)
            waybill waybill-cli/commands waybill/release-url
            waybill/manifest/envelope waybill/manifest/ed25519
@@ -309,6 +309,43 @@
                        (lambda () (fetch "artifact" #:ca (p "other.pem"))))
             (check-exn #rx"(?i:certificate|verify|hostname)"
                        (lambda () (fetch "artifact" #:host "127.0.0.1")))
+            (check-equal? (directory-list root) before)
+            ;; The event mode uses the original command and trust inputs.
+            ;; A full byte count is progress, not proof of validation.
+            (define (download-events sha)
+              (define out (open-output-bytes))
+              (define err (open-output-bytes))
+              (define status
+                (parameterize ([current-output-port out] [current-error-port err])
+                  (run-cli (vector "--json-events" "download"
+                                   (format "https://localhost:~a/artifact" port)
+                                   (path->string dest) "3" sha "3"
+                                   "--ca-file" (path->string (p "server.pem"))))))
+              (check-equal? (get-output-bytes err) #"")
+              (define in (open-input-bytes (get-output-bytes out)))
+              (define records
+                (for/list ([line (in-lines in)]) (string->jsexpr line)))
+              (check-equal? (map (lambda (r) (hash-ref r 'event)) records)
+                            '("download-progress" "download-progress" "result"))
+              (check-equal? (map (lambda (r) (hash-ref r 'schema_version)) records)
+                            '(1 1 1))
+              (check-equal? (map (lambda (r) (hash-ref r 'bytes_received)) (take records 2))
+                            '(0 3))
+              (check-equal? (map (lambda (r) (hash-ref r 'expected_bytes)) (take records 2))
+                            '(3 3))
+              (values status (list-ref records 2)))
+            (define-values (event-failure failed-event)
+              (download-events (make-string 64 #\0)))
+            (check-equal? event-failure 3)
+            (check-false (hash-ref failed-event 'ok))
+            (check-equal? (hash-ref (hash-ref failed-event 'error) 'code) "digest-mismatch")
+            (check-equal? (file->bytes dest) #"previous")
+            (define-values (event-success successful-event)
+              (download-events digest))
+            (check-equal? event-success 0)
+            (check-true (hash-ref successful-event 'ok))
+            (check-equal? (file->bytes dest) #"abc")
+            (display-to-file "previous" dest #:exists 'replace)
             (check-equal? (directory-list root) before)
             ;; Exercise a complete signed release against the same local TLS
             ;; endpoint. Keep authentication outside the retry boundary.
