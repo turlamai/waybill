@@ -49,8 +49,8 @@ network deadlines are 10, 60 and 1800 seconds. No retries are automatic.
 The caller must authenticate metadata before invoking verify or download.
 The result's verified field means size and SHA-256 matched the supplied
 values, not that Waybill authenticated the metadata or checked platform
-signatures. Lifecycle commands and JSON-configurable deadlines are not part of the
-current machine command surface.
+signatures. JSON-configurable deadlines are not part of the current machine command
+surface.
 
 ## Structured portable archives
 
@@ -273,3 +273,44 @@ Doctor additionally reports a separate signers array with command,
 required_tools, missing_tools and status for GPG, Authenticode and DMG
 signing. This is executable discovery only; it never enumerates keyrings,
 certificate stores, identities, notary profiles, secrets or credentials.
+
+## Unmanaged single-file transactions
+
+```sh
+raco waybill --json install-file SOURCE DESTINATION SIZE SHA256 quiescent absent
+raco waybill --json install-file SOURCE DESTINATION SIZE SHA256 quiescent OLD_SIZE OLD_SHA256
+raco waybill --json uninstall-file DESTINATION SIZE SHA256 quiescent
+raco waybill --json update-status DESTINATION
+```
+
+Only caller-owned unmanaged regular files in a trusted parent directory
+are supported. The literal quiescent is an explicit caller assertion:
+the application is stopped and will remain stopped, and external
+installers are coordinated. Waybill does not discover or stop processes.
+Supply size and SHA-256 values from independently authenticated metadata.
+The install command requires an absent destination for a fresh install,
+or authenticates the existing file against OLD_SIZE and OLD_SHA256
+before replacing it. It holds the shared lifecycle lock across prior
+state validation and the nested transaction. Staged and installed file
+checks verify the supplied new size and digest; these are integrity
+checks, not runtime health checks. A mismatched digest or size returns
+exit 3; an unexpected prior state, conflicting transaction or filesystem
+failure returns 4. Wrong arity, invalid sizes/digests or missing literal
+quiescent return 2. Uninstall validates the existing file before removal;
+an absent destination returns outcome:"absent". It never runs a native
+uninstaller. The persistent lock file remains after operations.
+
+Install returns command, installed:true and size. Uninstall returns
+command and outcome ("removed" or "absent"). A failed operation can
+require inspection or recovery, including post-commit cleanup failure;
+never infer that every failure rolled back. update-status returns a
+pending_update object with kind and phase or null, plus booleans for
+file_transaction_present, directory_transaction_present and
+journal_temp_present. It performs no writes and is not a consistent
+snapshot during concurrent activity. The status query cannot authorize
+recovery or guarantee that the destination is safe to modify. A persistent
+lock file by itself is not an unfinished transaction. No arbitrary
+callback, shell command, automatic restart, native installation or
+journal recovery is exposed. Process-interruption recovery remains an
+explicit library operation with product-specific reconciliation; the
+transaction does not promise power-loss durability.

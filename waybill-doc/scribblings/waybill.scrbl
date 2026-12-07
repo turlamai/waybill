@@ -307,3 +307,17 @@ notarization, stapling and final verification before publication.
 The CLI does not provision credentials or supply passwords. It does not
 claim recipient trust or installer qualification. The doctor report has
 a separate signers array for executable lookup, not credential checks.
+
+@section{Agent unmanaged single-file transactions}
+
+@tt{install-file} requires the source, destination, authenticated size
+and SHA-256, the literal @tt{quiescent}, and either @tt{absent} or the
+previous file's authenticated size and digest. The old-state check,
+staged-file verification and installed-file verification run under the
+shared lifecycle lock. This is a filesystem transaction, not a runtime
+health probe. @tt{uninstall-file} requires the installed size and digest
+and the same explicit quiescence assertion. The caller owns the trusted
+parent and process coordination. @tt{update-status} is a read-only
+snapshot of journal phase and reserved transaction markers, not a lock
+or recovery authorization. No native package manager, automatic process
+control, directory installation or journal recovery is exposed here.

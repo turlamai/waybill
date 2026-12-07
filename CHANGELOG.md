@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add authenticated unmanaged single-file install/removal with explicit quiescence and expected prior state, plus read-only update status in the Agent CLI.
+
 - Expose staged Authenticode and DMG signing/notarization in machine mode, and report signing executable availability without inspecting credentials.
 
 - Add bounded explicit-key Ed25519 envelope verification and preconfigured GPG detached signing to the machine CLI without accepting private key bytes or passphrases.

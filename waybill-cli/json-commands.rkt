@@ -1,7 +1,8 @@
 #lang racket/base
 
 (require json racket/match racket/list racket/port waybill waybill/packaging/archive
-         "native-commands.rkt" "doctor.rkt" "signature-commands.rkt")
+         "native-commands.rkt" "doctor.rkt" "signature-commands.rkt"
+         "lifecycle-commands.rkt")
 (provide run-json-cli)
 
 (define schema-version 1)
@@ -30,7 +31,7 @@
            'trusted_inputs_required #t))
    native-command-specs
    (list (hasheq 'name "doctor" 'arguments '() 'mutates_files #f))
-   signature-command-specs))
+   signature-command-specs lifecycle-command-specs))
 
 (define (capabilities)
   (hasheq 'protocol "waybill-cli"
@@ -107,7 +108,8 @@
      ;; into an error by hashing or inspecting its destination afterward.
      (hasheq 'command "build-archive" 'built #t
              'format format 'layout layout)]
-    [_ (or (dispatch-signature-command args invalid-request size-value)
+    [_ (or (dispatch-lifecycle-command args invalid-request size-value digest-value)
+           (dispatch-signature-command args invalid-request size-value)
            (dispatch-native-command args invalid-request)
            (invalid-request))]))
 
