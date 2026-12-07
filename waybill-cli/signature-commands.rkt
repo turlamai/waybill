@@ -1,7 +1,7 @@
 #lang racket/base
-(require racket/file racket/match
+(require racket/file racket/match racket/string
          waybill/manifest/envelope waybill/manifest/ed25519
-         waybill/signing/gpg)
+         waybill/signing/gpg waybill/signing/windows waybill/signing/macos)
 (provide signature-command-specs dispatch-signature-command exn:fail:envelope-rejected?)
 
 (struct exn:fail:envelope-rejected exn:fail () #:transparent)
@@ -20,7 +20,17 @@
            'arguments '("ARTIFACT" "DESTINATION" "KEY")
            'optional_arguments '("--homedir" "DIRECTORY")
            'native_tools '("gpg") 'mutates_files #t
-           'preconfigured_credentials_required #t 'accepts_passphrase #f)))
+           'preconfigured_credentials_required #t 'accepts_passphrase #f)
+   (hasheq 'name "sign-authenticode"
+           'arguments '("SOURCE" "DESTINATION" "CERTIFICATE_SHA1" "TIMESTAMP_URL")
+           'native_tools '("signtool.exe") 'mutates_files #t
+           'preconfigured_credentials_required #t 'accepts_passphrase #f
+           'requires_network #t)
+   (hasheq 'name "sign-notarize-dmg"
+           'arguments '("SOURCE" "DESTINATION" "IDENTITY" "NOTARY_PROFILE")
+           'native_tools '("codesign" "xcrun") 'mutates_files #t
+           'preconfigured_credentials_required #t 'accepts_passphrase #f
+           'requires_network #t)))
 
 (define (nonempty? value) (positive? (string-length value)))
 
@@ -61,4 +71,19 @@
     [(list "sign-gpg" artifact destination key "--homedir" home)
      (unless (and (nonempty? key) (nonempty? home)) (invalid))
      (sign-gpg artifact destination key home)]
+    [(list "sign-authenticode" source destination certificate timestamp)
+     (unless (and (regexp-match? #px"^[0-9A-Fa-f]{40}$" certificate)
+                  (regexp-match? #px"^https?://[^[:space:]]+$" timestamp))
+       (invalid))
+     (sign-authenticode! source destination #:certificate-sha1 certificate
+                         #:timestamp-url timestamp)
+     (hasheq 'command "sign-authenticode" 'signed #t 'format "authenticode"
+             'native_verified #t)]
+    [(list "sign-notarize-dmg" source destination identity profile)
+     (unless (and (not (member (string-trim identity) '("" "-")))
+                  (nonempty? (string-trim profile)))
+       (invalid))
+     (sign-notarize-dmg! source destination #:identity identity #:notary-profile profile)
+     (hasheq 'command "sign-notarize-dmg" 'signed #t 'format "dmg"
+             'native_verified #t 'notarized #t 'stapled #t)]
     [_ #f]))

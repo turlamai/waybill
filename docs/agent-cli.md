@@ -240,5 +240,36 @@ not a recipient-side verification or trust decision. Do not retry signing
 blindly. Caller controls key selection, provisioning, process isolation and
 trust policy. GPG may access or modify its own keyring/agent state; no native
 timeout or credential provisioning is implied. Both commands emit only a
-terminal result in event mode. Windows Authenticode and macOS signing remain
-library operations for now.
+terminal result in event mode. Windows Authenticode and macOS signing are also available in machine mode.
+
+## Native certificate signing
+
+```sh
+raco waybill --json sign-authenticode SOURCE DESTINATION CERTIFICATE_SHA1 TIMESTAMP_URL
+raco waybill --json sign-notarize-dmg SOURCE DESTINATION IDENTITY NOTARY_PROFILE
+```
+
+Authenticode selects an existing certificate-store identity using a
+40-digit SHA-1 certificate thumbprint (not the artifact digest), and
+uses SHA-256 file and timestamp digests through the existing SignTool
+adapter. The timestamp service must be an HTTP(S) URL; use HTTPS when
+available. DMG signing uses a nonempty, non-ad-hoc identity and a
+preconfigured notary keychain profile. It delegates to codesign and xcrun,
+including notarization, staple validation and final signature verification.
+Both operate on staged copies and publish only after native steps succeed.
+Use distinct source and destination paths to retain the unsigned original.
+Both may access the network or credential-provider state; no private-key
+bytes, passwords or automatic credential provisioning are accepted.
+
+Success includes signed:true, native_verified:true, format and command;
+DMG also includes notarized:true and stapled:true. These report successful
+native workflow execution, not independent recipient trust or actual
+product installation/upgrade qualification. Invalid arity, certificate
+thumbprint, timestamp syntax or empty/ad-hoc identity/profile return 2.
+Native, filesystem, credential or service failures return 4 with redacted
+diagnostics. There is no implicit retry or native tool deadline.
+
+Doctor additionally reports a separate signers array with command,
+required_tools, missing_tools and status for GPG, Authenticode and DMG
+signing. This is executable discovery only; it never enumerates keyrings,
+certificate stores, identities, notary profiles, secrets or credentials.

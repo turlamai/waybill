@@ -35,7 +35,7 @@
                       "build-deb" "build-rpm" "build-appimage" "build-flatpak"
                       "build-snap" "build-pacman" "build-msi" "build-nsis"
                       "build-msix" "build-msix-bundle" "build-dmg" "build-pkg" "doctor"
-                      "verify-envelope" "sign-gpg"))
+                      "verify-envelope" "sign-gpg" "sign-authenticode" "sign-notarize-dmg"))
       (define archive-cap (list-ref (hash-ref caps 'commands) 3))
       (check-true (hash-ref archive-cap 'requires_native_tools))
       (check-true (hash-ref archive-cap 'trusted_inputs_required))

@@ -297,3 +297,13 @@ No passphrase or private key is accepted in either machine transport.
 Success means the builder published a detached signature, not that a
 recipient has independently authenticated it. Credential provisioning,
 key trust, and product policy remain caller-owned.
+
+@tt{--json sign-authenticode SOURCE DESTINATION CERTIFICATE_SHA1 TIMESTAMP_URL}
+and @tt{--json sign-notarize-dmg SOURCE DESTINATION IDENTITY NOTARY_PROFILE}
+reuse the staged native signing workflows. They require preconfigured
+certificate-store or keychain identities, respectively. Authenticode
+includes native verification; DMG includes signing, verification,
+notarization, stapling and final verification before publication.
+The CLI does not provision credentials or supply passwords. It does not
+claim recipient trust or installer qualification. The doctor report has
+a separate signers array for executable lookup, not credential checks.

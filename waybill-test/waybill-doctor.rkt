@@ -1,17 +1,18 @@
 #lang racket/base
 (module+ test
   (require rackunit racket/list json racket/port
-           waybill-cli/doctor waybill-cli/native-commands waybill-cli/commands)
+           waybill-cli/doctor waybill-cli/native-commands
+           waybill-cli/signature-commands waybill-cli/commands)
   (define archive
     (hasheq 'name "build-archive" 'requires_native_tools #t
             'choices (hasheq 'FORMAT '("zip" "tar.gz" "tar.xz" "tar.bz2"))
             'tools_by_format (hasheq 'zip '("zip") 'tar.gz '("tar")
                                      'tar.xz '("tar") 'tar.bz2 '("tar"))))
-  (define specs (cons archive native-command-specs))
+  (define specs (append (cons archive native-command-specs) signature-command-specs))
   (define calls '())
   (define (fake-find name)
     (set! calls (cons name calls))
-    (and (member name '("tar" "wix.exe" "makeappx" "ditto" "hdiutil"))
+    (and (member name '("tar" "wix.exe" "makeappx" "ditto" "hdiutil" "gpg" "codesign"))
          (string->path "private-tool-path")))
   (define report (inspect-build-environment specs #:find fake-find))
   (define (variants name [data report])
@@ -34,6 +35,11 @@
   (check-equal? (state (car (variants "build-msix"))) "tools-found")
   (check-equal? (state (car (variants "build-msix-bundle"))) "tools-found")
   (check-equal? (missing (car (variants "build-flatpak"))) '("flatpak-builder" "flatpak"))
+  (define signers (hash-ref report 'signers))
+  (check-equal? (map (lambda (s) (hash-ref s 'command)) signers)
+                '("sign-gpg" "sign-authenticode" "sign-notarize-dmg"))
+  (check-equal? (map state signers) '("tools-found" "missing-tools" "missing-tools"))
+  (check-equal? (map missing signers) '(() ("signtool.exe") ("xcrun")))
   (check-equal? (length calls) (length (remove-duplicates calls)))
   (check-not-false (member "wix.exe" calls))
   (check-not-false (member "MakeAppx.exe" calls))
@@ -59,4 +65,5 @@
   (check-true (eof-object? (read-json in)))
   (check-equal? (hash-ref response 'event) "result")
   (check-true (hash-ref response 'ok))
-  (check-equal? (length (hash-ref (hash-ref response 'result) 'builders)) 13))
+  (check-equal? (length (hash-ref (hash-ref response 'result) 'builders)) 13)
+  (check-equal? (length (hash-ref (hash-ref response 'result) 'signers)) 3))

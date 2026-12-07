@@ -40,10 +40,17 @@
                              (append base (hash-ref extra (string->symbol option) '()))))))]
           [else (list (variant "default" base))]))
       (hasheq 'command (hash-ref spec 'name) 'variants variants)))
+  ;; Keep signing tools separate from builders. Do not inspect certificate
+  ;; stores, keyrings, profiles, or credential state.
+  (define signers
+    (for/list ([spec (in-list specs)]
+               #:when (hash-has-key? spec 'native_tools))
+      (hash-set (variant "default" (hash-ref spec 'native_tools))
+                'command (hash-ref spec 'name))))
   (hasheq 'command "doctor" 'probe "executable-lookup"
           'host (hasheq 'os (symbol->string (system-type 'os))
                         'architecture (symbol->string (system-type 'arch))
                         'racket_version (version))
           'tools (for/hasheq ([(tool available) (in-hash cache)])
                    (values (string->symbol tool) available))
-          'builders builders))
+          'builders builders 'signers signers))

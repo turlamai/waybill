@@ -98,6 +98,8 @@
      (displayln "       raco waybill --json doctor  (read-only executable discovery)")
      (displayln "       raco waybill --json verify-envelope ENVELOPE KEY_ID PUBLIC_KEY_FILE MAX_BYTES")
      (displayln "       raco waybill --json sign-gpg ARTIFACT DESTINATION KEY [--homedir DIRECTORY]")
+     (displayln "       raco waybill --json sign-authenticode SOURCE DESTINATION CERTIFICATE_SHA1 TIMESTAMP_URL")
+     (displayln "       raco waybill --json sign-notarize-dmg SOURCE DESTINATION IDENTITY NOTARY_PROFILE")
      (displayln "       raco waybill --json-events COMMAND [ARGS...]  (newline-delimited progress and result)")
      (displayln "       raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES [--ca-file PEM_FILE]")
      (displayln "       raco waybill build-deb ROOT DESTINATION")
