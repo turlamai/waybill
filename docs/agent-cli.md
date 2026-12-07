@@ -404,3 +404,34 @@ The plain profile deliberately excludes links, special files and several
 platform-specific attributes. It does not qualify arbitrary macOS bundles,
 Windows ACLs or signing metadata. Platform-specific verification and
 product lifecycle reconciliation remain the caller's responsibility.
+
+## Optional runtime health probe before commit
+
+Append this suffix to either install command after its complete prior-state arguments:
+
+```text
+--probe EXECUTABLE SIZE SHA256 TIMEOUT_SECONDS [ARG ...]
+```
+
+EXECUTABLE is an absolute path to a caller-provisioned trusted short-lived
+diagnostic. Supply independently authenticated probe size/digest. The caller
+also trusts its dependencies, arguments, environment and ancestor paths.
+Use a stable executable outside transaction paths. Timeout is an integer
+1–300 seconds; at most 64 arguments of up to 4096 characters without NUL.
+Supply any target path explicitly as an argument; no arguments are added.
+Working directory is the target's parent. Waybill adds no shell interpretation.
+
+Under the installation lock, the probe is verified before installation
+renames and again before execution. Candidate content is verified before
+and after the probe, before commit. The direct-child helper closes stdin,
+drains output and reaps the child before returning. Nonzero exit or timeout
+returns exit 4, code health-probe-failed, and invokes rollback. Launch errors
+are operational failures; integrity errors retain their codes. A cleanup
+or rollback failure may require inspection and recovery. Success includes
+health_probe_passed:true when a probe ran, or null otherwise.
+
+This does not sandbox diagnostics, stop/restart applications, terminate
+descendants, authenticate dynamic dependencies or guarantee an absolute
+wall-clock deadline. The probe must not spawn children, detach, modify
+installation/transaction paths or access untrusted inputs. Do not put
+credentials in arguments. Directory ownership and profile limits are unchanged.

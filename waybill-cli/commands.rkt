@@ -112,6 +112,7 @@
      (displayln "       raco waybill --json uninstall-directory DESTINATION SHA256 MAX_BYTES quiescent")
      (displayln "       raco waybill --json recover-directory DESTINATION quiescent absent")
      (displayln "       raco waybill --json recover-directory DESTINATION quiescent SHA256 MAX_BYTES")
+     (displayln "       Append --probe EXECUTABLE SIZE SHA256 TIMEOUT_SECONDS [ARG ...] to either install command")
      (displayln "       raco waybill --json-events COMMAND [ARGS...]  (newline-delimited progress and result)")
      (displayln "       raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES [--ca-file PEM_FILE]")
      (displayln "       raco waybill build-deb ROOT DESTINATION")

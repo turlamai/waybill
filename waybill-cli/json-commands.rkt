@@ -2,7 +2,7 @@
 
 (require json racket/match racket/list racket/port waybill waybill/packaging/archive
          "native-commands.rkt" "doctor.rkt" "signature-commands.rkt"
-         "lifecycle-commands.rkt" waybill/install/tree-integrity)
+         "lifecycle-commands.rkt" "install-probe.rkt" waybill/install/tree-integrity)
 (provide run-json-cli)
 
 (define schema-version 1)
@@ -141,6 +141,8 @@
           (lambda (_) (values #f 'error (hasheq 'code "invalid-request") 2))]
          [exn:fail:waybill:transfer?
           (lambda (e) (values #f 'error (transfer-details e) 3))]
+         [exn:fail:health-probe?
+          (lambda (_) (values #f 'error (hasheq 'code "health-probe-failed") 4))]
          [exn:fail:tree-integrity?
           (lambda (e) (values #f 'error
                               (hasheq 'code (symbol->string (exn:fail:tree-integrity-reason e))) 3))]

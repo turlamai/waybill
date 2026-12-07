@@ -27,3 +27,7 @@ before installation and owns any post-commit restart and platform-specific
 process supervision. The timeout bounds waiting for the direct child,
 not OS process creation or termination latency. A failed probe triggers
 rollback when used as the installation health-check callback.
+
+The Agent install commands optionally accept a verified external probe with
+--probe. See the [Agent CLI protocol](agent-cli.md#optional-runtime-health-probe-before-commit)
+for bounded timeout and rollback semantics.

@@ -361,3 +361,17 @@ not arbitrary directories, user data or native package-manager trees.
 They do not perform runtime health checks or journaled lifecycle
 reconciliation. Unsupported platform bundle metadata remains outside
 the plain-tree-v1 profile.
+
+@section{Agent installation health probe}
+
+Both machine-mode install commands accept a trailing
+@tt{--probe EXECUTABLE SIZE SHA256 TIMEOUT_SECONDS} followed by zero or
+more argument strings. Supply an absolute path to a trusted short-lived
+diagnostic and independently authenticated size and digest. The integer
+timeout is 1 through 300 seconds. The probe is verified before mutation
+and before execution; the installed content is verified before and after
+the probe while the installation lock and rollback state are held.
+A nonzero exit or timeout raises a redacted @tt{health-probe-failed}
+operational error and triggers transaction rollback. No automatic restart,
+descendant supervision or sandbox is provided. The success result has
+@tt{health_probe_passed} set to true when a probe ran, otherwise JSON null.

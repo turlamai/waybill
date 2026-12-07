@@ -3,6 +3,7 @@
          waybill/install/transaction
          waybill/install/directory waybill/install/tree-integrity
          waybill/install/journaled-update
+         "install-probe.rkt"
          (only-in waybill/install/private/coordination
                   normal present? regular? transaction-paths temp-path
                   with-lifecycle-lock call-with-nested-install))
@@ -13,6 +14,7 @@
    (hasheq 'name "install-file"
            'arguments '("SOURCE" "DESTINATION" "SIZE" "SHA256" "quiescent")
            'argument_alternatives '(("absent") ("OLD_SIZE" "OLD_SHA256"))
+           'optional_probe_arguments probe-arguments 'probe_maximum_timeout_seconds 300
            'mutates_files #t 'unmanaged_only #t 'quiescence_required #t
            'authenticated_metadata_required #t)
    (hasheq 'name "uninstall-file"
@@ -29,6 +31,7 @@
    (hasheq 'name "install-directory"
            'arguments '("SOURCE" "DESTINATION" "SHA256" "MAX_BYTES" "quiescent")
            'argument_alternatives '(("absent") ("OLD_SHA256" "OLD_MAX_BYTES"))
+           'optional_probe_arguments probe-arguments 'probe_maximum_timeout_seconds 300
            'profile tree-integrity-profile 'consumes_source #t
            'mutates_files #t 'unmanaged_only #t 'quiescence_required #t
            'authenticated_metadata_required #t)
@@ -61,7 +64,7 @@
     (verify-directory-tree! p digest #:maximum-bytes maximum)
     #t))
 
-(define (install-tree source destination digest maximum previous)
+(define (install-tree source destination digest maximum previous [probe #f])
   (define input (normal source))
   (define target (normal destination))
   (define check (verified-tree digest maximum))
@@ -75,11 +78,14 @@
          (previous target)]
         [(present? target)
          (error 'install-directory "fresh installation requires absent destination")])
+      (when probe (check-probe! probe))
       (call-with-nested-install target
         (lambda ()
-          (install-directory! input target #:check check #:health-check check))))
+          (install-directory! input target #:check check
+                              #:health-check (checked-install-health check probe)))))
     #:source input)
-  (hasheq 'command "install-directory" 'installed #t 'profile tree-integrity-profile))
+  (hasheq 'command "install-directory" 'installed #t 'profile tree-integrity-profile
+          'health_probe_passed (if probe #t 'null)))
 
 (define (uninstall-tree destination digest maximum)
   (define target (normal destination))
@@ -92,7 +98,7 @@
             (uninstall-directory! target #:check (verified-tree digest maximum)))))))
   (hasheq 'command "uninstall-directory" 'outcome (symbol->string outcome)))
 
-(define (install source destination size digest previous)
+(define (install source destination size digest previous [probe #f])
   (define input (normal source))
   (define target (normal destination))
   (define check (verified size digest))
@@ -108,11 +114,14 @@
          ((verified (car previous) (cdr previous)) target)]
         [(present? target)
          (error 'install-file "fresh installation requires absent destination")])
+      (when probe (check-probe! probe))
       (call-with-nested-install target
         (lambda ()
-          (install-file! input target #:check check #:health-check check))))
+          (install-file! input target #:check check
+                         #:health-check (checked-install-health check probe)))))
     #:source input)
-  (hasheq 'command "install-file" 'installed #t 'size size))
+  (hasheq 'command "install-file" 'installed #t 'size size
+          'health_probe_passed (if probe #t 'null)))
 
 (define (uninstall destination size digest)
   (define target (normal destination))
@@ -213,7 +222,28 @@
           'journal_temp_present (present? (temp-path target))))
 
 (define (dispatch-lifecycle-command args invalid size-value digest-value)
+  (define (probe executable size digest timeout arguments)
+    (make-checked-probe executable (size-value size) (digest-value digest)
+                        (size-value timeout) arguments invalid))
   (match args
+    [(list "install-file" source destination size digest "quiescent" "absent"
+           "--probe" exe probe-size probe-digest timeout arguments ...)
+     (install source destination (size-value size) (digest-value digest) #f
+              (probe exe probe-size probe-digest timeout arguments))]
+    [(list "install-file" source destination size digest "quiescent" old-size old-digest
+           "--probe" exe probe-size probe-digest timeout arguments ...)
+     (install source destination (size-value size) (digest-value digest)
+              (cons (size-value old-size) (digest-value old-digest))
+              (probe exe probe-size probe-digest timeout arguments))]
+    [(list "install-directory" source destination digest maximum "quiescent" "absent"
+           "--probe" exe probe-size probe-digest timeout arguments ...)
+     (install-tree source destination (digest-value digest) (size-value maximum) #f
+                   (probe exe probe-size probe-digest timeout arguments))]
+    [(list "install-directory" source destination digest maximum "quiescent" old-digest old-maximum
+           "--probe" exe probe-size probe-digest timeout arguments ...)
+     (install-tree source destination (digest-value digest) (size-value maximum)
+                   (verified-tree (digest-value old-digest) (size-value old-maximum))
+                   (probe exe probe-size probe-digest timeout arguments))]
     [(list "install-file" source destination size digest "quiescent" "absent")
      (install source destination (size-value size) (digest-value digest) #f)]
     [(list "install-file" source destination size digest "quiescent" old-size old-digest)
