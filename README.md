@@ -34,9 +34,15 @@ Native builders operate on caller-prepared payloads or manifests: DEB, RPM, AppI
 
 Waybill's deliberate transfer failures expose stable operation, reason and optional HTTP status fields through `exn:fail:waybill:transfer?` and its accessors. Existing diagnostic messages and `exn:fail?` handlers remain compatible. Native TLS, filesystem and caller callback exceptions are not reclassified. See [transfer errors](docs/transfer-errors.md) before implementing retries.
 
+All three receive/download/fetch entry points accept `#:cancel-evt` (default `#f`); use a persistent ready event such as `semaphore-peek-evt`. Observed cancellation raises a structured `cancelled` failure and prevents publication. See [cancellation semantics](docs/transfer-cancellation.md).
+
+`call-with-transfer-retry` is an opt-in wrapper for fresh, repeatable bounded transfers. It limits attempts, caps exponential backoff, accepts a cancellation event, and retries only structured timeouts and selected HTTP statuses (408, 502, 504; 429/503 with valid Retry-After). Server delays exceeding the cap are not shortened. See [retry policy](docs/transfer-retry.md).
+
 ### Bounded metadata fetch
 
 `fetch-https-bytes` retrieves small metadata as immutable bytes, with a required `#:maximum-bytes` and finite connection, body-stall and total timeouts. HTTPS and hostname verification apply at every redirect. Returned bytes are not an authenticated manifest: verify signatures and parse separately. See [bounded metadata fetch](docs/bounded-metadata-fetch.md).
+
+`fetch-https-file!` streams bounded sidecar files to a private staging directory and publishes only after framing, optional trusted SHA-256 and caller validation checks. Supply `#:sha256` explicitly (`#f` for unverified metadata). This is not a substitute for authenticated artifact download. See [bounded file retrieval](docs/bounded-file-fetch.md).
 
 ### Unmanaged installation and updates
 

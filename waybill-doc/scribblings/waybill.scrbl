@@ -46,13 +46,51 @@ The accessors @tt{exn:fail:waybill:transfer-operation},
 @tt{exn:fail:waybill:transfer-http-status} return the raising operation,
 a stable reason symbol, and an HTTP status integer or false. The subtype
 preserves existing @tt{exn:fail?} handling and diagnostics. Reasons are
-@tt{connect-timeout}, @tt{stall-timeout}, @tt{total-timeout},
+@tt{cancelled}, @tt{connect-timeout}, @tt{stall-timeout}, @tt{total-timeout},
 @tt{byte-limit}, @tt{invalid-size-limit}, @tt{size-mismatch},
 @tt{digest-mismatch}, @tt{validation-rejected}, @tt{url-policy},
 @tt{redirect-limit}, @tt{redirect-location}, @tt{http-status}, and
-@tt{invalid-http-status}. Nested verification and reception report the
+@tt{invalid-http-status}, @tt{response-framing}, and
+@tt{response-length-mismatch}. Nested verification and reception report the
 operation that raised the failure. Native exceptions and exceptions
 raised by callbacks remain unchanged. No automatic retry is implied.
+
+@section{Transfer cancellation}
+
+@tt{receive-artifact!}, @tt{download-artifact!} and
+@tt{fetch-https-bytes} accept optional @tt{#:cancel-evt} (false by default).
+Supply a persistent, non-consuming event, for example
+@tt{semaphore-peek-evt} on a semaphore posted once to request cancellation.
+Cancellation observed before publication raises the structured
+@tt{cancelled} reason. Network operations shut down their own custodian;
+direct reception cooperates at read waits and before and after
+verification, without closing the caller's port. Cancellation does not
+interrupt arbitrary caller callbacks or filesystem operations in direct
+reception, or undo an already committed rename. Network cancellation
+may stop worker-owned callbacks; they must tolerate interruption.
+
+@section{Bounded transfer retry}
+
+@tt{retryable-transfer-failure?} accepts any value and returns true only
+for structured connection, stall or total timeouts and HTTP statuses
+408, 502 and 504 without an invalid Retry-After, or 429 and 503 with
+a valid Retry-After. @tt{exn:fail:waybill:transfer-retry-after} returns
+exact nonnegative seconds, false for absent, or @tt{invalid} for an
+unusable value. @tt{call-with-transfer-retry} accepts a zero-argument
+thunk that performs a fresh, bounded, repeatable transfer. Optional
+@tt{#:maximum-attempts} defaults to 3 (including the initial attempt);
+@tt{#:initial-delay-seconds} and @tt{#:maximum-delay-seconds} default to
+0.25 and 2. Delays double up to the cap. A server delay increases
+the wait but is never shortened: if the actual delay exceeds the cap,
+the original failure is raised. The callback receives the actual wait.
+@tt{#:cancel-evt} cooperates
+between attempts and during backoff; pass the same event to the transfer
+itself. @tt{#:on-retry} receives the failed attempt number, original
+exception and next delay in seconds. The last failure is re-raised.
+This wrapper does not impose an aggregate execution deadline on arbitrary
+thunks, and must not enclose signature verification of metadata,
+installation or other non-repeatable operations. No transfer retries
+automatically unless the caller opts in.
 
 @section{Bounded metadata fetch}
 
@@ -66,6 +104,21 @@ for this fetch; HTTPS and hostname verification remain mandatory at every
 hop. No destination file is created. These are transport-authenticated
 bytes, not verified release metadata; authenticate the signed envelope
 before parsing or trusting artifact selection.
+
+@section{Bounded HTTPS file retrieval}
+
+@tt{fetch-https-file!} accepts a URL, destination, required
+@tt{#:maximum-bytes} (positive exact integer), and required @tt{#:sha256}
+(a trusted SHA-256 hex digest or explicit false for unverified metadata).
+It streams to private staging, enforces the byte limit independently of
+HTTP Content-Length, checks the declared length when present, and
+optionally verifies the digest and invokes @tt{#:validate}. Returning
+false or raising rejects publication. It returns the destination after
+successful replacement. The progress interval defaults to 65536 bytes.
+Finite positive connection, stall and total deadlines default to 10,
+60 and 1800 seconds. It supports explicit CA roots and cancellation.
+Use authenticated artifact download when a signed size is available.
+Content-Length and TLS alone do not authenticate release content.
 
 @section{Responsibility}
 
