@@ -167,7 +167,9 @@
   (define u (string->url url-string))
   (unless (and (equal? (url-scheme u) "https") (url-host u)
                (not (url-user u)))
-    (error who "URL must use HTTPS without userinfo"))
+    (error who (if (eq? who 'download-artifact!)
+                   "artifact URL must use HTTPS without userinfo"
+                   "URL must use HTTPS without userinfo")))
   (define-values (conn status headers in)
     (call-with-connection-deadline
      connect
