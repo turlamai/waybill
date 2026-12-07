@@ -24,7 +24,7 @@ raco pkg install waybill
 
 ### Agent 命令行接口
 
-`raco waybill --json capabilities` 提供带版本的机器可读命令能力描述。`--json verify` 与 `--json download` 沿用位置参数；`--json request` 从标准输入读取有界 JSON 请求。JSON 模式输出单个结果对象、稳定错误码与退出码，不暴露原生异常文本。使用 `--json-events` 可按行获取下载进度与最终结果，普通 JSON 模式仍仅输出单个结果。`--json build-archive ROOT DESTINATION FORMAT LAYOUT` 支持结构化归档构建，需预装原生 tar/zip 工具并提供可信输入；全部 12 个原生安装包构建命令也支持 `--json` 或 `--json-events`，参数与原 CLI 一致，能力发现提供工具依赖与枚举约束。保留原有人类可读接口。参见 [Agent CLI 协议](docs/agent-cli.md)。
+`raco waybill --json capabilities` 提供带版本的机器可读命令能力描述。`--json verify` 与 `--json download` 沿用位置参数；`--json request` 从标准输入读取有界 JSON 请求。JSON 模式输出单个结果对象、稳定错误码与退出码，不暴露原生异常文本。使用 `--json-events` 可按行获取下载进度与最终结果，普通 JSON 模式仍仅输出单个结果。`--json build-archive ROOT DESTINATION FORMAT LAYOUT` 支持结构化归档构建，需预装原生 tar/zip 工具并提供可信输入；全部 12 个原生安装包构建命令也支持 `--json` 或 `--json-events`，参数与原 CLI 一致，能力发现提供工具依赖与枚举约束。保留原有人类可读接口。使用 `raco waybill --json doctor` 只读探测工具是否可找到，并按格式和策略列出缺失工具；不会执行工具，也不代表构建资格已验证。参见 [Agent CLI 协议](docs/agent-cli.md)。
 
 ## API
 

@@ -1,7 +1,7 @@
 #lang racket/base
 
 (require json racket/match racket/list racket/port waybill waybill/packaging/archive
-         "native-commands.rkt")
+         "native-commands.rkt" "doctor.rkt")
 (provide run-json-cli)
 
 (define schema-version 1)
@@ -24,9 +24,12 @@
    (hasheq 'name "build-archive"
            'arguments '("ROOT" "DESTINATION" "FORMAT" "LAYOUT")
            'choices (hasheq 'FORMAT archive-formats 'LAYOUT archive-layouts)
+           'tools_by_format (hasheq 'zip '("zip") 'tar.gz '("tar")
+                                    'tar.xz '("tar") 'tar.bz2 '("tar"))
            'mutates_files #t 'requires_native_tools #t
            'trusted_inputs_required #t))
-   native-command-specs))
+   native-command-specs
+   (list (hasheq 'name "doctor" 'arguments '() 'mutates_files #f))))
 
 (define (capabilities)
   (hasheq 'protocol "waybill-cli"
@@ -84,6 +87,7 @@
 (define (dispatch args progress)
   (match args
     [(list "capabilities") (capabilities)]
+    [(list "doctor") (inspect-build-environment command-specs)]
     [(list "verify" path size digest)
      (define bytes (size-value size))
      (verify-artifact! path bytes (digest-value digest))

@@ -1,0 +1,62 @@
+#lang racket/base
+(module+ test
+  (require rackunit racket/list json racket/port
+           waybill-cli/doctor waybill-cli/native-commands waybill-cli/commands)
+  (define archive
+    (hasheq 'name "build-archive" 'requires_native_tools #t
+            'choices (hasheq 'FORMAT '("zip" "tar.gz" "tar.xz" "tar.bz2"))
+            'tools_by_format (hasheq 'zip '("zip") 'tar.gz '("tar")
+                                     'tar.xz '("tar") 'tar.bz2 '("tar"))))
+  (define specs (cons archive native-command-specs))
+  (define calls '())
+  (define (fake-find name)
+    (set! calls (cons name calls))
+    (and (member name '("tar" "wix.exe" "makeappx" "ditto" "hdiutil"))
+         (string->path "private-tool-path")))
+  (define report (inspect-build-environment specs #:find fake-find))
+  (define (variants name [data report])
+    (hash-ref
+     (findf (lambda (b) (equal? (hash-ref b 'command) name))
+            (hash-ref data 'builders))
+     'variants))
+  (define (missing v) (hash-ref v 'missing_tools))
+  (define (state v) (hash-ref v 'status))
+  (check-equal? (length (hash-ref report 'builders)) 13)
+  (check-equal? (hash-ref report 'probe) "executable-lookup")
+  (check-equal? (map (lambda (v) (hash-ref v 'name)) (variants "build-archive"))
+                '("zip" "tar.gz" "tar.xz" "tar.bz2"))
+  (check-equal? (map state (variants "build-archive"))
+                '("missing-tools" "tools-found" "tools-found" "tools-found"))
+  (check-equal? (missing (car (variants "build-archive"))) '("zip"))
+  (check-equal? (map state (variants "build-dmg")) '("tools-found" "missing-tools"))
+  (check-equal? (missing (cadr (variants "build-dmg"))) '("du"))
+  (check-equal? (state (car (variants "build-msi"))) "tools-found")
+  (check-equal? (state (car (variants "build-msix"))) "tools-found")
+  (check-equal? (state (car (variants "build-msix-bundle"))) "tools-found")
+  (check-equal? (missing (car (variants "build-flatpak"))) '("flatpak-builder" "flatpak"))
+  (check-equal? (length calls) (length (remove-duplicates calls)))
+  (check-not-false (member "wix.exe" calls))
+  (check-not-false (member "MakeAppx.exe" calls))
+  (check-not-false (member "makeappx" calls))
+  (check-false (regexp-match? #rx"private-tool-path" (jsexpr->string report)))
+  (define absent (inspect-build-environment specs #:find (lambda (_) #f)))
+  (for* ([builder (in-list (hash-ref absent 'builders))]
+         [v (in-list (hash-ref builder 'variants))])
+    (check-equal? (state v) "missing-tools")
+    (check-equal? (missing v) (hash-ref v 'required_tools)))
+  (define out (open-output-bytes))
+  (define err (open-output-bytes))
+  (define status
+    (parameterize ([current-output-port out] [current-error-port err]
+                   [current-input-port
+                    (open-input-bytes
+                     #"{\"schema_version\":1,\"command\":\"doctor\",\"args\":[]}")])
+      (run-cli #("--json-events" "request"))))
+  (check-equal? status 0)
+  (check-equal? (get-output-bytes err) #"")
+  (define in (open-input-bytes (get-output-bytes out)))
+  (define response (read-json in))
+  (check-true (eof-object? (read-json in)))
+  (check-equal? (hash-ref response 'event) "result")
+  (check-true (hash-ref response 'ok))
+  (check-equal? (length (hash-ref (hash-ref response 'result) 'builders)) 13))

@@ -266,3 +266,15 @@ restart decision. It must be safe to retry. Recovery does not blindly
 replay external side effects. All cooperating operations share a
 persistent installation lock. These primitives address process
 interruption, not power-loss durability. Never remove the lock file.
+
+@section{Agent build environment discovery}
+
+@tt{raco waybill --json doctor} reports the host OS, runtime architecture
+and Racket version, and lists required and missing executables for every
+advertised builder variant. It uses executable lookup only, returns no
+filesystem paths, does not invoke tools and does not change the build
+environment. Missing tools do not cause a nonzero exit status. A report
+of @tt{tools-found} means only that the listed executables were located;
+versions, extensions, SDKs, codecs, permissions and trusted build inputs
+still require separate verification. Both machine output modes and the
+stdin request transport support this command.

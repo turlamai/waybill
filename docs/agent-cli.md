@@ -174,3 +174,31 @@ is suppressed rather than mixed into the JSON protocol. For diagnosis use
 the existing human CLI in a controlled environment. Credentials, signing,
 installer identity, package-manager behavior and publication remain with
 the caller. No installer is executed by these commands.
+
+## Read-only environment inspection
+
+```sh
+raco waybill --json doctor
+```
+
+Unlike static capabilities, doctor checks the current environment using
+executable lookup. It reports `host` (Racket OS, runtime architecture,
+Racket version), `probe: "executable-lookup"`, a `tools` object mapping
+logical tool names to booleans, and a `builders` array. Each builder
+has a command name and variants with required_tools, missing_tools and
+status ("tools-found" or "missing-tools"). Archive variants distinguish
+ZIP and each TAR format; DMG distinguishes srcfolder and sized. Other
+builders use the default variant. The WiX and MakeAppx lookup aliases
+match their library defaults. The report is a snapshot, not a guarantee
+that the next invocation will use the same executable.
+
+Missing tools are data, not an operational failure: successful inspection
+returns exit 0 even if every native tool is missing. No subprocesses,
+network requests, tool installation, or build actions are performed.
+Raw executable paths and environment variable values are not returned.
+Tool existence does not validate versions, extensions (such as WiX),
+SDKs, compression support, permissions, executable trust, signing
+credentials, platform compatibility or build inputs. The host architecture
+is the Racket runtime architecture, which can differ from physical hardware.
+Do not treat tools-found as build qualification. Use an appropriately
+provisioned and isolated environment, and check the actual build result.
