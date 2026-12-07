@@ -342,3 +342,24 @@ rather than assuming rollback. There is no automatic restart or
 historical-version retention. A journaled update requires product-specific
 quiescence and reconciliation using the existing library API; the raw
 command never bypasses this requirement.
+
+## Bounded plain directory integrity
+
+```sh
+raco waybill --json verify-directory ROOT SHA256 MAX_BYTES
+```
+
+The expected digest is a SHA-256 over the documented plain-tree-v1
+canonical record, not the hash of an archive. See
+[directory integrity](directory-integrity.md) for the encoding and scope.
+A positive or zero MAX_BYTES bounds aggregate logical file size; a fixed
+entry/depth/path limit bounds traversal records. The caller authenticates
+the expected digest, owns the trusted tree, and prevents concurrent changes.
+A successful response reports verified:true and profile:"plain-tree-v1".
+Tree mismatch, unsupported entries or limit violations return exit 3 with
+a stable tree-specific code; invalid CLI arguments return 2 and filesystem
+failures return 4. No paths or record content are included in the response.
+No directory installation or removal is performed. Links, special files,
+and unsupported names are rejected; not all native application bundles
+are representable. Ownership, ACLs, xattrs and other platform metadata are
+outside this profile. Use platform-specific authentication as necessary.

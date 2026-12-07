@@ -106,6 +106,7 @@
      (displayln "       raco waybill --json update-status DESTINATION")
      (displayln "       raco waybill --json recover-file DESTINATION quiescent absent")
      (displayln "       raco waybill --json recover-file DESTINATION quiescent SIZE SHA256")
+     (displayln "       raco waybill --json verify-directory ROOT SHA256 MAX_BYTES")
      (displayln "       raco waybill --json-events COMMAND [ARGS...]  (newline-delimited progress and result)")
      (displayln "       raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES [--ca-file PEM_FILE]")
      (displayln "       raco waybill build-deb ROOT DESTINATION")

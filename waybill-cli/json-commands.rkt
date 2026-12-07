@@ -2,7 +2,7 @@
 
 (require json racket/match racket/list racket/port waybill waybill/packaging/archive
          "native-commands.rkt" "doctor.rkt" "signature-commands.rkt"
-         "lifecycle-commands.rkt")
+         "lifecycle-commands.rkt" waybill/install/tree-integrity)
 (provide run-json-cli)
 
 (define schema-version 1)
@@ -31,7 +31,12 @@
            'trusted_inputs_required #t))
    native-command-specs
    (list (hasheq 'name "doctor" 'arguments '() 'mutates_files #f))
-   signature-command-specs lifecycle-command-specs))
+   signature-command-specs lifecycle-command-specs
+   (list (hasheq 'name "verify-directory"
+                 'arguments '("ROOT" "SHA256" "MAX_BYTES")
+                 'profile tree-integrity-profile
+                 'maximum_entries tree-integrity-maximum-entries
+                 'mutates_files #f 'authenticated_metadata_required #t))))
 
 (define (capabilities)
   (hasheq 'protocol "waybill-cli"
@@ -90,6 +95,12 @@
   (match args
     [(list "capabilities") (capabilities)]
     [(list "doctor") (inspect-build-environment command-specs)]
+    [(list "verify-directory" root digest maximum)
+     (define expected (digest-value digest))
+     (define limit (size-value maximum))
+     (verify-directory-tree! root expected #:maximum-bytes limit)
+     (hasheq 'command "verify-directory" 'verified #t
+             'profile tree-integrity-profile)]
     [(list "verify" path size digest)
      (define bytes (size-value size))
      (verify-artifact! path bytes (digest-value digest))
@@ -130,6 +141,9 @@
           (lambda (_) (values #f 'error (hasheq 'code "invalid-request") 2))]
          [exn:fail:waybill:transfer?
           (lambda (e) (values #f 'error (transfer-details e) 3))]
+         [exn:fail:tree-integrity?
+          (lambda (e) (values #f 'error
+                              (hasheq 'code (symbol->string (exn:fail:tree-integrity-reason e))) 3))]
          [exn:fail:envelope-rejected?
           (lambda (_) (values #f 'error (hasheq 'code "envelope-rejected") 3))]
          [exn:fail?

@@ -29,3 +29,8 @@ This is a process-interruption protocol, not a power-loss durability
 guarantee. The persistent lock file must not be removed by cooperating
 installers. Do not use for native package manager uninstall, arbitrary
 directories or user-data cleanup.
+
+For a restricted plain directory tree, see [directory integrity](directory-integrity.md).
+This profile is a building block for authenticated directory transactions,
+not an authorization to uninstall arbitrary directories or validate all
+native application bundles.

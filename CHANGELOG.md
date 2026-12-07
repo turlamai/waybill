@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add bounded plain-tree-v1 directory integrity digest/verification and Agent verify-directory command, rejecting links and unsupported filesystem entries.
+
 - Add guarded raw single-file transaction recovery with explicit quiescence and authenticated expected survivor; refuse lifecycle and opposite-kind conflicts.
 
 - Add authenticated unmanaged single-file install/removal with explicit quiescence and expected prior state, plus read-only update status in the Agent CLI.

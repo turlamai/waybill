@@ -328,3 +328,20 @@ raw transaction recovery and verifies the final state afterward.
 Conflicting or malformed markers, unexplained missing installations,
 and unfinished lifecycle journals are rejected. This is not an
 arbitrary rollback to a historical version.
+
+@section{Plain directory integrity}
+
+@tt{waybill/install/tree-integrity} exports @tt{directory-tree-sha256},
+@tt{verify-directory-tree!}, @tt{tree-integrity-profile},
+@tt{tree-integrity-maximum-entries} and the tree-integrity exception
+predicate and reason accessor. Supply @tt{#:maximum-bytes} to bound
+aggregate logical file size. The plain-tree-v1 profile hashes a canonical
+sorted tree record including the root, relative paths, empty directories,
+regular file SHA-256 and basic mode bits. It rejects unsupported names,
+links, special files, special permission bits and hard-linked regular
+files when reported by the filesystem. See the directory integrity
+specification in the repository for the exact encoding and limits.
+The machine command @tt{verify-directory ROOT SHA256 MAX_BYTES} checks
+an independently authenticated expected digest; it does not install
+or remove a directory. Keep trees quiescent and trusted. The profile
+is not a complete platform bundle, ACL or extended attribute verifier.
