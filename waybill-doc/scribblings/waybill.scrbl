@@ -34,7 +34,18 @@ supports @tt{zip}, @tt{tar.gz}, @tt{tar.xz} and @tt{tar.bz2}, with
 @tt{format} and @tt{layout}. The capability describes required native
 tools and trusted inputs; no signature, reproducibility or installation
 claim is implied. Native tools must be provided by the caller.
-Archive construction in event mode emits only a terminal record. Consumers
+Archive construction in event mode emits only a terminal record.
+
+All 12 native packaging commands also accept the original positional
+arguments in either machine mode. Capability discovery provides the
+command, argument names, native tool names, trusted-input requirement,
+and architecture or strategy choices where applicable. Native build
+results report @tt{built}, @tt{command} and @tt{format}; MSI additionally
+reports @tt{architecture}, and DMG reports @tt{strategy}. Native
+tool diagnostics are not serialized. These commands do not sign or
+install packages, provision toolchains, or guarantee that a native
+tool does not perform other actions from trusted build scripts.
+Run trusted build inputs in an appropriately isolated environment. Consumers
 must continuously drain stdout; the progress handoff is synchronous
 and a blocked output consumer may delay process completion. Callers must
 authenticate metadata before verifying or downloading artifacts.

@@ -31,7 +31,10 @@
       (define-values (status caps) (call '("capabilities")))
       (check-equal? status 0)
       (check-equal? (map (lambda (c) (hash-ref c 'name)) (hash-ref caps 'commands))
-                    '("capabilities" "verify" "download" "build-archive"))
+                    '("capabilities" "verify" "download" "build-archive"
+                      "build-deb" "build-rpm" "build-appimage" "build-flatpak"
+                      "build-snap" "build-pacman" "build-msi" "build-nsis"
+                      "build-msix" "build-msix-bundle" "build-dmg" "build-pkg"))
       (define archive-cap (list-ref (hash-ref caps 'commands) 3))
       (check-true (hash-ref archive-cap 'requires_native_tools))
       (check-true (hash-ref archive-cap 'trusted_inputs_required))
@@ -56,7 +59,12 @@
                4 "operational-failure")
       (failure (list "download" "http://example.invalid/secret?token=secret" file "3" digest "3")
                3 "url-policy")
-      (failure '("build-deb") 2 "invalid-request")
+      (for ([spec (in-list (list-tail (hash-ref caps 'commands) 4))])
+        (check-true (hash-ref spec 'mutates_files))
+        (check-true (hash-ref spec 'requires_native_tools))
+        (check-true (hash-ref spec 'trusted_inputs_required))
+        (check-true (pair? (hash-ref spec 'tools)))
+        (failure (list (hash-ref spec 'name)) 2 "invalid-request"))
       (failure '("download") 2 "invalid-request")
       (failure (list "download" "https://example.invalid/a" file "3" digest "2")
                2 "invalid-request")

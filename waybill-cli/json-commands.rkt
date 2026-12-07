@@ -1,6 +1,7 @@
 #lang racket/base
 
-(require json racket/match racket/list racket/port waybill waybill/packaging/archive)
+(require json racket/match racket/list racket/port waybill waybill/packaging/archive
+         "native-commands.rkt")
 (provide run-json-cli)
 
 (define schema-version 1)
@@ -13,7 +14,8 @@
 (define archive-formats '("zip" "tar.gz" "tar.xz" "tar.bz2"))
 (define archive-layouts '("directory" "contents"))
 (define command-specs
-  (list
+  (append
+   (list
    (hasheq 'name "capabilities" 'arguments '() 'mutates_files #f)
    (hasheq 'name "verify" 'arguments '("FILE" "SIZE" "SHA256") 'mutates_files #f)
    (hasheq 'name "download"
@@ -23,7 +25,8 @@
            'arguments '("ROOT" "DESTINATION" "FORMAT" "LAYOUT")
            'choices (hasheq 'FORMAT archive-formats 'LAYOUT archive-layouts)
            'mutates_files #t 'requires_native_tools #t
-           'trusted_inputs_required #t)))
+           'trusted_inputs_required #t))
+   native-command-specs))
 
 (define (capabilities)
   (hasheq 'protocol "waybill-cli"
@@ -99,7 +102,8 @@
      ;; into an error by hashing or inspecting its destination afterward.
      (hasheq 'command "build-archive" 'built #t
              'format format 'layout layout)]
-    [_ (invalid-request)]))
+    [_ (or (dispatch-native-command args invalid-request)
+           (invalid-request))]))
 
 (define (transfer-details e)
   (define delay (exn:fail:waybill:transfer-retry-after e))

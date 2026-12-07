@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Expose all 12 native installer/package builders through the Agent CLI with a unified capability registry, native-tool requirements and constrained positional arguments.
+
 - Add capability-discovered structured archive construction with format/layout choices and explicit native tool and trusted-input requirements.
 
 - Add opt-in newline-delimited Agent download progress events with flushed, single-writer output and a terminal JSON result; preserve ordinary JSON mode.

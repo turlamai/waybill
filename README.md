@@ -26,7 +26,7 @@ Native builders operate on caller-prepared payloads or manifests: DEB, RPM, AppI
 
 ### Agent CLI
 
-`raco waybill --json capabilities` discovers versioned machine-readable commands. `--json verify` and `--json download` use the existing positional arguments; `--json request` reads a bounded JSON request from standard input. JSON mode emits one result object, stable error codes and documented exit statuses without exposing raw native diagnostics. Use `--json-events` instead of `--json` for newline-delimited download progress and a terminal result. Ordinary JSON mode remains single-object. `--json build-archive ROOT DESTINATION FORMAT LAYOUT` supports structured archive construction with caller-provisioned native tar/zip and trusted inputs. Other native package builders retain their human-readable CLI. See [Agent CLI protocol](docs/agent-cli.md).
+`raco waybill --json capabilities` discovers versioned machine-readable commands. `--json verify` and `--json download` use the existing positional arguments; `--json request` reads a bounded JSON request from standard input. JSON mode emits one result object, stable error codes and documented exit statuses without exposing raw native diagnostics. Use `--json-events` instead of `--json` for newline-delimited download progress and a terminal result. Ordinary JSON mode remains single-object. `--json build-archive ROOT DESTINATION FORMAT LAYOUT` supports structured archive construction with caller-provisioned native tar/zip and trusted inputs. All 12 native package builders also accept `--json` or `--json-events` with the existing positional arguments; discovery includes tool requirements and constrained choices. Human-readable commands are unchanged. See [Agent CLI protocol](docs/agent-cli.md).
 
 ## API
 

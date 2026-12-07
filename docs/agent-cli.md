@@ -49,8 +49,8 @@ network deadlines are 10, 60 and 1800 seconds. No retries are automatic.
 The caller must authenticate metadata before invoking verify or download.
 The result's verified field means size and SHA-256 matched the supplied
 values, not that Waybill authenticated the metadata or checked platform
-signatures. Native installer packaging, lifecycle commands and JSON-configurable
-deadlines are not part of the current machine command surface.
+signatures. Lifecycle commands and JSON-configurable deadlines are not part of the
+current machine command surface.
 
 ## Structured portable archives
 
@@ -124,3 +124,53 @@ stderr. It checks discovery, a successful positional and stdin request,
 all four documented exit statuses, single-object output framing and
 unchanged artifact content. CLI changes also trigger exact-commit
 independent installation in the catalog consumer smoke workflow.
+
+## Structured native package construction
+
+All existing native packaging commands accept the same positional arguments
+after either `--json` or `--json-events`. The following tool names are
+requirements, not runtime availability probes.
+
+| Command | Positional arguments | Native tools |
+| --- | --- | --- |
+| build-deb | ROOT DESTINATION | dpkg-deb |
+| build-rpm | ROOT SPEC DESTINATION | rpmbuild |
+| build-appimage | APPDIR DESTINATION | appimagetool |
+| build-flatpak | MANIFEST DESTINATION APP_ID BRANCH | flatpak-builder, flatpak |
+| build-snap | ROOT DESTINATION | snap |
+| build-pacman | RECIPE_DIRECTORY DESTINATION | makepkg |
+| build-msi | WXS DESTINATION ARCH | wix (extensions preinstalled) |
+| build-nsis | SCRIPT DESTINATION | makensis |
+| build-msix | ROOT DESTINATION | MakeAppx |
+| build-msix-bundle | PACKAGE_DIRECTORY DESTINATION | MakeAppx |
+| build-dmg | APP DESTINATION VOLUME_NAME [sized] | ditto, hdiutil; du for sized |
+| build-pkg | ROOT DESTINATION IDENTIFIER VERSION INSTALL_LOCATION | pkgbuild |
+
+MSI architecture choices are x64, arm64 and x86. DMG defaults to srcfolder
+and accepts the optional positional literal sized. Discovery distinguishes
+optional arguments from required ones; the tools array lists required base
+tools and the optional_tools object describes conditional requirements.
+No command executes during capability discovery.
+
+A successful native build emits a terminal result, e.g.:
+
+```json
+{"schema_version":1,"ok":true,"result":{"command":"build-deb","built":true,"format":"deb"}}
+```
+
+MSI adds architecture and DMG adds strategy. The result reports successful
+publication by the existing native builder, not signature, install or upgrade
+qualification. No post-publication hashing is performed. Wrong arity or
+invalid enumerated choices return exit 2; errors reported by the native
+builder, including invalid build inputs, missing tools or filesystem
+failures, return exit 4. Event mode emits only the terminal record.
+
+Use trusted inputs, pre-provisioned toolchains and isolated build jobs.
+Specs, PKGBUILD, NSIS scripts and other native build inputs can execute
+code, modify state or access the network as permitted by the environment.
+Machine mode does not add sandboxing, tool installation, native build
+deadlines or guaranteed subprocess-tree termination. Native tool output
+is suppressed rather than mixed into the JSON protocol. For diagnosis use
+the existing human CLI in a controlled environment. Credentials, signing,
+installer identity, package-manager behavior and publication remain with
+the caller. No installer is executed by these commands.
