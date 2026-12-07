@@ -127,7 +127,13 @@ Do not publish a tag manually to bypass queued or failed checks.
 
 The 0.3 installed API acceptance check explicitly imports the new
 transfer, retry, URL and envelope interfaces. The existing test suite
-also exercises the real installed raco JSON process contract. Retain
+also exercises the real installed raco JSON process contract. When the
+OpenSSL CLI is available, a loopback TLS fixture additionally composes
+503 Retry-After recovery, original-byte Ed25519 manifest authentication,
+release eligibility and selection, sibling signature retrieval, artifact
+SHA-256 and signature validation, and destination preservation on
+signature rejection. This is synthetic release-flow coverage, not proof
+of a real product upgrade or consumer compatibility. Retain
 the older general smoke checks for historical manual candidate runs
 and catalog-only runs where the catalog can temporarily lag main.
 

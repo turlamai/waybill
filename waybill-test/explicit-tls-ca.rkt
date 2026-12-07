@@ -1,7 +1,10 @@
 #lang racket/base
 (module+ test
   (require rackunit racket/file racket/path racket/system racket/tcp racket/port
-           openssl waybill waybill-cli/commands)
+           openssl json (prefix-in ed: ed25519)
+           waybill waybill-cli/commands waybill/release-url
+           waybill/manifest/envelope waybill/manifest/ed25519
+           waybill/selection)
   (define cli (find-executable-path "openssl"))
   (when cli
     (define root (make-temporary-file "waybill-ca-~a" 'directory))
@@ -25,6 +28,32 @@
         (define release-stalled-body (make-semaphore 0))
         (define retry-requests 0)
         (define service-retry-requests 0)
+        ;; A complete release fixture exercises the boundary between TLS
+        ;; retrieval and application-owned authentication.
+        (define release-seed (make-bytes 32 23))
+        (define release-public (ed:secret->public release-seed))
+        (define release-body #"abc")
+        (define release-digest "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        (define release-signature (ed:sign release-body release-seed))
+        (define release-payload
+          (jsexpr->bytes
+           (hasheq 'id "fixture.app" 'channel "stable" 'version "1.1.0"
+                   'minimum "1.0.0" 'rollout 100
+                   'artifacts
+                   (list (hasheq 'platform "fixture" 'arch "x64" 'size 3
+                                 'sha256 release-digest 'filename "artifact.bin")))))
+        (define (release-envelope signer)
+          (define out (open-output-bytes))
+          (write-signed-envelope release-payload "fixture-key" signer out)
+          (get-output-bytes out))
+        (define release-manifest (release-envelope (lambda (p) (ed:sign p release-seed))))
+        (define invalid-manifest (release-envelope (lambda (_) (ed:sign #"wrong" release-seed))))
+        (define manifest-requests 0)
+        (define release-artifact-requests 0)
+        (define (respond-bytes out body)
+          (fprintf out "HTTP/1.1 200 OK\r\nContent-Length: ~a\r\nConnection: close\r\n\r\n"
+                   (bytes-length body))
+          (write-bytes body out))
         (define worker
           (thread
            (lambda ()
@@ -39,6 +68,18 @@
                        (define line (read-bytes-line in 'any))
                        (unless (or (eof-object? line) (equal? line #"")) (read-headers)))
                      (cond
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /release/manifest.json " request))
+                        (set! manifest-requests (add1 manifest-requests))
+                        (if (= manifest-requests 1)
+                            (write-bytes #"HTTP/1.1 503 Service Unavailable\r\nRetry-After: 0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)
+                            (respond-bytes out release-manifest))]
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /release/tampered.json " request))
+                        (respond-bytes out invalid-manifest)]
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /release/artifact.sig " request))
+                        (respond-bytes out release-signature)]
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /release/artifact.bin " request))
+                        (set! release-artifact-requests (add1 release-artifact-requests))
+                        (respond-bytes out release-body)]
                        [(and (bytes? request) (regexp-match? #rx#"^GET /redirect " request))
                         (write-bytes #"HTTP/1.1 302 Found\r\nLocation: /artifact\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)]
                        [(and (bytes? request) (regexp-match? #rx#"^GET /downgrade " request))
@@ -236,6 +277,86 @@
                        (lambda () (fetch "artifact" #:ca (p "other.pem"))))
             (check-exn #rx"(?i:certificate|verify|hostname)"
                        (lambda () (fetch "artifact" #:host "127.0.0.1")))
+            (check-equal? (directory-list root) before)
+            ;; Exercise a complete signed release against the same local TLS
+            ;; endpoint. Keep authentication outside the retry boundary.
+            (define release-dir (make-temporary-file "signed-release-~a" 'directory root))
+            (dynamic-wind
+              void
+              (lambda ()
+                (define manifest-url (format "https://localhost:~a/release/manifest.json" port))
+                (define (metadata url)
+                  (call-with-transfer-retry
+                   (lambda ()
+                     (fetch-https-bytes url #:maximum-bytes 65536
+                                        #:trusted-ca-file (p "server.pem")
+                                        #:total-timeout-seconds 10))
+                   #:maximum-attempts 2 #:initial-delay-seconds 0))
+                (define parses 0)
+                (define (authenticate raw)
+                  (verify-ed25519-envelope
+                   (open-input-bytes raw)
+                   (lambda (key) (and (equal? key "fixture-key") release-public))
+                   (lambda (payload)
+                     (set! parses (add1 parses))
+                     (bytes->jsexpr payload))
+                   #:maximum-bytes 65536))
+                (check-exn #rx"verification failed"
+                           (lambda ()
+                             (authenticate
+                              (metadata (release-sibling-url manifest-url "tampered.json")))))
+                (check-equal? parses 0)
+                (check-equal? release-artifact-requests 0)
+                (define feed (authenticate (metadata manifest-url)))
+                (check-equal? manifest-requests 2)
+                (check-equal? parses 1)
+                (check-true
+                 (update-eligible? #:application-id "fixture.app"
+                                    #:feed-application-id (hash-ref feed 'id)
+                                    #:channel 'stable
+                                    #:feed-channel (string->symbol (hash-ref feed 'channel))
+                                    #:current-version "1.0.0"
+                                    #:version (hash-ref feed 'version)
+                                    #:minimum-version (hash-ref feed 'minimum)
+                                    #:rollout-bucket 30 #:rollout (hash-ref feed 'rollout)))
+                (define chosen
+                  (select-artifact (hash-ref feed 'artifacts)
+                                   #:platform 'fixture #:architecture 'x64
+                                   #:artifact-platform
+                                   (lambda (a) (string->symbol (hash-ref a 'platform)))
+                                   #:artifact-architecture
+                                   (lambda (a) (string->symbol (hash-ref a 'arch)))))
+                (check-equal? (hash-ref chosen 'filename) "artifact.bin")
+                (define sig-file (build-path release-dir "artifact.sig"))
+                (define binary-file (build-path release-dir "candidate"))
+                (check-equal?
+                 (fetch-https-file! (release-sibling-url manifest-url "artifact.sig") sig-file
+                                    #:maximum-bytes 64 #:sha256 #f
+                                    #:trusted-ca-file (p "server.pem")
+                                    #:total-timeout-seconds 10)
+                 sig-file)
+                (define (download-release signature)
+                  (download-artifact!
+                   (release-sibling-url manifest-url (hash-ref chosen 'filename))
+                   binary-file #:size (hash-ref chosen 'size)
+                   #:sha256 (hash-ref chosen 'sha256)
+                   #:maximum-bytes 3 #:trusted-ca-file (p "server.pem")
+                   #:total-timeout-seconds 10
+                   #:validate (lambda (candidate)
+                                (ed:verify (file->bytes candidate) signature release-public))))
+                (display-to-file "previous" binary-file)
+                (check-exn
+                 (lambda (e)
+                   (and (exn:fail:waybill:transfer? e)
+                        (eq? 'validation-rejected (exn:fail:waybill:transfer-reason e))))
+                 (lambda () (download-release (ed:sign #"wrong" release-seed))))
+                (check-equal? (file->string binary-file) "previous")
+                (check-equal? (download-release (file->bytes sig-file)) binary-file)
+                (check-equal? (file->bytes binary-file) release-body)
+                (check-equal? release-artifact-requests 2)
+                (check-equal? (sort (map path->string (directory-list release-dir)) string<?)
+                              '("artifact.sig" "candidate")))
+              (lambda () (delete-directory/files release-dir)))
             (check-equal? (directory-list root) before)
             (dynamic-wind
               void
