@@ -41,6 +41,19 @@ The caller authenticates feed bytes and chooses artifacts. Waybill provides
 unmanaged installation and recovery primitives. Products own trust policy,
 process control, release identity verification and native platform adapters.
 
+@section{Signed manifest envelopes}
+
+@tt{waybill/manifest/envelope} provides @tt{verify-signed-envelope};
+@tt{waybill/manifest/ed25519} provides @tt{verify-ed25519-envelope}.
+Both accept @tt{#:maximum-bytes}, a positive exact integer. The default
+@tt{default-envelope-maximum-bytes} (exported by the envelope module) is
+4 MiB. The limit covers the entire encoded JSON envelope, including
+metadata and base64 text. The verifier reads at most one byte beyond the
+limit and rejects oversized input before invoking the trusted-key resolver,
+signature verifier or payload parser. It does not close the input port or
+impose I/O deadlines; the caller owns those responsibilities. The default
+limit and signature format are unchanged.
+
 @section{Update channels}
 
 @tt{waybill/channel} exports @tt{valid-update-channel?} and

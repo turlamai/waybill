@@ -26,6 +26,8 @@ raco pkg install waybill
 
 `download-artifact!` 通过 HTTPS 获取制品；`receive-artifact!` 接收调用者提供的输入端口；`verify-artifact!` 校验现有文件。调用者负责认证元数据，提供大小、SHA-256 和可选签名验证回调。回调返回 `#f` 或抛出异常时拒绝制品。通过全部验证后才替换目标文件。访问私有 HTTPS 服务时，可通过库的 `#:trusted-ca-file` 参数，或在 `raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES` 后追加 `--ca-file PEM_FILE`。指定的 PEM 根证书仅替代本次下载的默认信任根，证书及主机名验证仍为强制要求。HTTPS 下载还支持 `#:connect-timeout-seconds`，限制每一跳连接及响应头阶段，默认 `#f`，独立于传输停滞与总超时。参见[超时说明](docs/https-connection-deadline.md)。`waybill/manifest/ed25519` 提供签名发布清单验证；`waybill/channel` 和 `waybill/selection` 提供版本资格及制品选择，调用方必须先认证发布清单。
 
+`verify-ed25519-envelope` 与 `verify-signed-envelope` 均支持 `#:maximum-bytes`（正精确整数，默认 4 MiB），用于限制整个编码后的签名清单。超限时在查找公钥、验证签名或解析载荷前拒绝输入；输入端口及 I/O 超时由调用方管理。
+
 ### 非包管理器管理的安装与更新
 
 | 模块 | 接口 |

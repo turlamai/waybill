@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Expose a caller-configurable encoded manifest byte limit in the Ed25519 verifier, using the same default and early rejection as the generic envelope verifier.
+
 ## 0.2
 
 - Add MSIX, MSIX bundles, Pacman and portable archive construction, with CLI entry points and sized DMG support.
