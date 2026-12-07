@@ -7,6 +7,7 @@ exported from `waybill` instead of parsing message strings.
 
 | Reason symbol | Meaning |
 | --- | --- |
+| `cancelled` | Caller cancellation observed before publication |
 | `connect-timeout` | Per-hop connection or response headers exceeded the deadline |
 | `stall-timeout` | No body progress within the configured idle interval |
 | `total-timeout` | Body or outer network deadline exceeded |

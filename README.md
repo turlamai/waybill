@@ -34,6 +34,8 @@ Native builders operate on caller-prepared payloads or manifests: DEB, RPM, AppI
 
 Waybill's deliberate transfer failures expose stable operation, reason and optional HTTP status fields through `exn:fail:waybill:transfer?` and its accessors. Existing diagnostic messages and `exn:fail?` handlers remain compatible. Native TLS, filesystem and caller callback exceptions are not reclassified. See [transfer errors](docs/transfer-errors.md) before implementing retries.
 
+All three receive/download/fetch entry points accept `#:cancel-evt` (default `#f`); use a persistent ready event such as `semaphore-peek-evt`. Observed cancellation raises a structured `cancelled` failure and prevents publication. See [cancellation semantics](docs/transfer-cancellation.md).
+
 ### Bounded metadata fetch
 
 `fetch-https-bytes` retrieves small metadata as immutable bytes, with a required `#:maximum-bytes` and finite connection, body-stall and total timeouts. HTTPS and hostname verification apply at every redirect. Returned bytes are not an authenticated manifest: verify signatures and parse separately. See [bounded metadata fetch](docs/bounded-metadata-fetch.md).

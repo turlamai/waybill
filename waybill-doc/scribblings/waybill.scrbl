@@ -46,13 +46,27 @@ The accessors @tt{exn:fail:waybill:transfer-operation},
 @tt{exn:fail:waybill:transfer-http-status} return the raising operation,
 a stable reason symbol, and an HTTP status integer or false. The subtype
 preserves existing @tt{exn:fail?} handling and diagnostics. Reasons are
-@tt{connect-timeout}, @tt{stall-timeout}, @tt{total-timeout},
+@tt{cancelled}, @tt{connect-timeout}, @tt{stall-timeout}, @tt{total-timeout},
 @tt{byte-limit}, @tt{invalid-size-limit}, @tt{size-mismatch},
 @tt{digest-mismatch}, @tt{validation-rejected}, @tt{url-policy},
 @tt{redirect-limit}, @tt{redirect-location}, @tt{http-status}, and
 @tt{invalid-http-status}. Nested verification and reception report the
 operation that raised the failure. Native exceptions and exceptions
 raised by callbacks remain unchanged. No automatic retry is implied.
+
+@section{Transfer cancellation}
+
+@tt{receive-artifact!}, @tt{download-artifact!} and
+@tt{fetch-https-bytes} accept optional @tt{#:cancel-evt} (false by default).
+Supply a persistent, non-consuming event, for example
+@tt{semaphore-peek-evt} on a semaphore posted once to request cancellation.
+Cancellation observed before publication raises the structured
+@tt{cancelled} reason. Network operations shut down their own custodian;
+direct reception cooperates at read waits and before and after
+verification, without closing the caller's port. Cancellation does not
+interrupt arbitrary caller callbacks or filesystem operations in direct
+reception, or undo an already committed rename. Network cancellation
+may stop worker-owned callbacks; they must tolerate interruption.
 
 @section{Bounded metadata fetch}
 

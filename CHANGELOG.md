@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Accept a persistent cancellation event for artifact reception, download and bounded HTTPS fetch, with structured cancellation errors and staging cleanup.
+
 - Expose structured transfer failures with stable reasons and optional HTTP status while retaining existing human-readable diagnostics and native/caller exceptions.
 
 - Reject non-finite or otherwise invalid transfer timeouts before staging or network access, and measure body total deadlines with a monotonic clock.

@@ -21,6 +21,26 @@
           (current-continuation-marks)
           who reason status)))
 
+;; The event must remain ready after cancellation (e.g. semaphore-peek-evt).
+;; Do not consume a one-shot message or break a caller-owned thread.
+(define (check-cancel-event who event)
+  (unless (or (not event) (evt? event))
+    (raise-argument-error who "(or/c #f evt?)" event))
+  (if event (handle-evt event (lambda (_) 'cancelled)) never-evt))
+
+(define (raise-cancelled who)
+  (transfer-error who 'cancelled #f "transfer cancelled"))
+
+(define (check-cancelled! who event)
+  (when (sync/timeout 0 event)
+    (raise-cancelled who)))
+
+(define (wait-transfer-result who total result cancel)
+  (define outcome (sync/timeout/enable-break total result cancel))
+  (when (eq? outcome 'cancelled) (raise-cancelled who))
+  (check-cancelled! who cancel)
+  outcome)
+
 (define (finite-positive-real? value)
   (and (real? value) (positive? value) (< value +inf.0)))
 
@@ -32,7 +52,8 @@
 
 (define (wait-for-download-bytes! in buffer
                                   #:stall-seconds stall-seconds
-                                  #:total-deadline total-deadline)
+                                  #:total-deadline total-deadline
+                                  #:cancel-event cancel)
   ;; Blocks until at least one byte is available, the peer reaches EOF, the
   ;; stall deadline passes, or the total deadline fires. Returns the byte
   ;; count, eof, 'stall, or 'total respectively.
@@ -43,8 +64,9 @@
                   (handle-evt
                    (peek-bytes-avail!-evt (make-bytes 4) 0 #f in)
                    (lambda (_peeked) 'ready))
-                  total-deadline))
+                  total-deadline cancel))
   (cond
+    [(or (eq? ready 'cancelled) (sync/timeout 0 cancel)) 'cancelled]
     [(not ready) 'stall]
     [(eq? ready total-deadline) 'total]
     [else
@@ -56,7 +78,8 @@
                        #:on-progress [on-progress void]
                        #:progress-every [progress-every 1]
                        #:stall-seconds [stall-seconds 60]
-                       #:total-seconds [total-seconds #f])
+                       #:total-seconds [total-seconds #f]
+                       #:cancel-event [cancel never-evt])
   ;; Report the initial zero and the final byte count. Intermediate reports are
   ;; separated by at least progress-every bytes so fast links do not flood UI
   ;; pollers. This helper stays private; download-update is the public contract.
@@ -72,8 +95,10 @@
       (wait-for-download-bytes! in buffer
                                 #:stall-seconds stall-seconds
                                 #:total-deadline
-                                (or total-deadline never-evt)))
+                                (or total-deadline never-evt)
+                                #:cancel-event cancel))
     (cond
+      [(eq? count 'cancelled) (raise-cancelled who)]
       [(eq? count 'stall)
        (transfer-error who 'stall-timeout #f "download stalled: no bytes for ~a seconds" stall-seconds)]
       [(eq? count 'total)
@@ -118,7 +143,9 @@
                            #:on-progress [progress void]
                            #:progress-every [progress-every #f]
                            #:stall-timeout-seconds [stall 60]
-                           #:total-timeout-seconds [total #f])
+                           #:total-timeout-seconds [total #f]
+                           #:cancel-evt [cancel-evt #f])
+  (define cancel (check-cancel-event 'receive-artifact! cancel-evt))
   (check-transfer-timeouts 'receive-artifact! stall total)
   (unless (and (exact-nonnegative-integer? size)
                (exact-nonnegative-integer? maximum) (<= size maximum))
@@ -127,6 +154,7 @@
     (raise-argument-error 'receive-artifact! "64-digit SHA-256 hex string" digest))
   (unless (or (not progress-every) (exact-positive-integer? progress-every))
     (raise-argument-error 'receive-artifact! "(or/c #f exact-positive-integer?)" progress-every))
+  (check-cancelled! 'receive-artifact! cancel)
   (define target (path->complete-path destination))
   (make-parent-directory* target)
   (define temporary #f)
@@ -141,8 +169,11 @@
           (copy-limited! in out size #:who 'receive-artifact!
                          #:on-progress progress
                          #:progress-every (or progress-every (max 1 (quotient size 100)))
-                         #:stall-seconds stall #:total-seconds total)))
+                         #:stall-seconds stall #:total-seconds total
+                         #:cancel-event cancel)))
+      (check-cancelled! 'receive-artifact! cancel)
       (verify-artifact! temporary size digest #:validate validate)
+      (check-cancelled! 'receive-artifact! cancel)
       (rename-file-or-directory temporary target #t)
       destination)
     (lambda ()
@@ -241,7 +272,9 @@
                             #:stall-timeout-seconds [stall 60]
                             #:total-timeout-seconds [total 1800]
                             #:trusted-ca-file [trusted-ca-file #f]
-                            #:connect-timeout-seconds [connect #f])
+                            #:connect-timeout-seconds [connect #f]
+                            #:cancel-evt [cancel-evt #f])
+  (define cancel (check-cancel-event 'download-artifact! cancel-evt))
   (unless (or (not connect) (finite-positive-real? connect))
     (raise-argument-error 'download-artifact! "(or/c #f finite-positive-real?)" connect))
   (check-transfer-timeouts 'download-artifact! stall total)
@@ -254,7 +287,9 @@
     (raise-argument-error 'download-artifact! "64-digit SHA-256 hex string" digest))
   (unless (or (not trusted-ca-file) (path-string? trusted-ca-file))
     (raise-argument-error 'download-artifact! "(or/c #f path-string?)" trusted-ca-file))
+  (check-cancelled! 'download-artifact! cancel)
   (define context (make-download-context trusted-ca-file))
+  (check-cancelled! 'download-artifact! cancel)
   ;; The caller owns staging and final placement. The network worker may
   ;; be terminated by its custodian, but cannot publish the destination.
   (define target (path->complete-path destination))
@@ -282,10 +317,11 @@
                                    #:total-timeout-seconds total))
               context connect)
              (async-channel-put result (cons 'ok staged))))))
-      (define outcome (sync/timeout/enable-break total result))
+      (define outcome (wait-transfer-result 'download-artifact! total result cancel))
       (unless outcome (transfer-error 'download-artifact! 'total-timeout #f "download deadline exceeded"))
       (when (eq? (car outcome) 'error) (raise (cdr outcome)))
       (custodian-shutdown-all owner)
+      (check-cancelled! 'download-artifact! cancel)
       (rename-file-or-directory staged target #t)
       destination)
     (lambda ()
@@ -302,7 +338,9 @@
                            #:connect-timeout-seconds [connect 10]
                            #:stall-timeout-seconds [stall 10]
                            #:total-timeout-seconds [total 30]
-                           #:trusted-ca-file [trusted-ca-file #f])
+                           #:trusted-ca-file [trusted-ca-file #f]
+                           #:cancel-evt [cancel-evt #f])
+  (define cancel (check-cancel-event 'fetch-https-bytes cancel-evt))
   (unless (string? url)
     (raise-argument-error 'fetch-https-bytes "string?" url))
   (unless (exact-positive-integer? maximum)
@@ -312,7 +350,9 @@
       (raise-argument-error 'fetch-https-bytes "finite-positive-real?" seconds)))
   (unless (or (not trusted-ca-file) (path-string? trusted-ca-file))
     (raise-argument-error 'fetch-https-bytes "(or/c #f path-string?)" trusted-ca-file))
+  (check-cancelled! 'fetch-https-bytes cancel)
   (define context (make-download-context trusted-ca-file))
+  (check-cancelled! 'fetch-https-bytes cancel)
   (define owner (make-custodian))
   (define result (make-async-channel))
   (dynamic-wind
@@ -330,7 +370,7 @@
                                #:progress-every maximum #:stall-seconds stall))
               context connect #:who 'fetch-https-bytes)
              (async-channel-put result (cons 'ok (bytes->immutable-bytes (get-output-bytes out))))))))
-      (define outcome (sync/timeout/enable-break total result))
+      (define outcome (wait-transfer-result 'fetch-https-bytes total result cancel))
       (unless outcome (transfer-error 'fetch-https-bytes 'total-timeout #f "fetch deadline exceeded"))
       (if (eq? (car outcome) 'error)
           (raise (cdr outcome))
