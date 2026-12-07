@@ -35,6 +35,19 @@ and optional @tt{#:validate}. The validation callback receives the file path;
 returning false or raising rejects the artifact. The callback must not modify
 the file. Download and receive publish only after verification.
 
+@section{Bounded metadata fetch}
+
+@tt{fetch-https-bytes} accepts an HTTPS URL and required
+@tt{#:maximum-bytes} (a positive exact integer). It returns immutable bytes
+only after a complete successful response within that limit. The optional
+@tt{#:connect-timeout-seconds}, @tt{#:stall-timeout-seconds}, and
+@tt{#:total-timeout-seconds} default to 10, 10, and 30 seconds and must be
+finite positive numbers. @tt{#:trusted-ca-file} replaces the default roots
+for this fetch; HTTPS and hostname verification remain mandatory at every
+hop. No destination file is created. These are transport-authenticated
+bytes, not verified release metadata; authenticate the signed envelope
+before parsing or trusting artifact selection.
+
 @section{Responsibility}
 
 The caller authenticates feed bytes and chooses artifacts. Waybill provides

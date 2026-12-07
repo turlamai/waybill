@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add bounded HTTPS byte retrieval for small unverified metadata, with explicit size and finite deadline policies and no destination file.
+
 ## 0.2
 
 - Add MSIX, MSIX bundles, Pacman and portable archive construction, with CLI entry points and sized DMG support.
