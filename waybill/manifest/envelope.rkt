@@ -1,6 +1,9 @@
 #lang racket/base
 (require json net/base64 racket/list racket/port)
-(provide write-signed-envelope verify-signed-envelope)
+(provide write-signed-envelope verify-signed-envelope
+         default-envelope-maximum-bytes)
+
+(define default-envelope-maximum-bytes (* 4 1024 1024))
 
 (define (encode value)
   (bytes->string/utf-8 (base64-encode value #"")))
@@ -36,7 +39,7 @@
 ;; Caller provides an explicitly trusted key lookup and Ed25519 verifier.
 ;; Payload parsing is intentionally inaccessible until verification succeeds.
 (define (verify-signed-envelope input resolve-key verify parse
-                                #:maximum-bytes [maximum-bytes (* 4 1024 1024)])
+                                #:maximum-bytes [maximum-bytes default-envelope-maximum-bytes])
   (unless (exact-positive-integer? maximum-bytes)
     (raise-argument-error 'verify-signed-envelope "exact-positive-integer?" maximum-bytes))
   ;; Read at most one byte beyond the configured limit before parsing JSON.

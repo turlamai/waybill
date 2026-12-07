@@ -28,6 +28,12 @@ Native builders operate on caller-prepared payloads or manifests: DEB, RPM, AppI
 
 `download-artifact!` fetches an artifact over HTTPS; `receive-artifact!` consumes a caller-owned input port; `verify-artifact!` checks an existing file. Callers authenticate metadata (using `waybill/manifest/ed25519` where compatible) and supply the size, SHA-256 and optional signature validation callback. Returning `#f` or raising rejects the artifact. The destination is replaced only after validation. For private HTTPS endpoints, pass `#:trusted-ca-file` to the library or append `--ca-file PEM_FILE` to `raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES`. The explicit PEM roots replace the default trust roots for that download; certificate and hostname verification remain mandatory. HTTPS downloads also support optional `#:connect-timeout-seconds` for each connection and response-header phase (default `#f`), independent of body stall and total deadlines. Stall timeouts must be finite positive seconds; total timeouts must be finite positive seconds or `#f`. Invalid limits are rejected before staging or network access. See [timeout behavior](docs/https-connection-deadline.md). See `waybill/channel` and `waybill/selection` for release eligibility and artifact selection. The caller authenticates feed metadata before selection.
 
+`verify-ed25519-envelope` and `verify-signed-envelope` accept `#:maximum-bytes` (a positive exact integer, default 4 MiB) for the complete encoded manifest envelope. Oversized input is rejected before key resolution, signature verification or payload parsing; the caller owns the input port and its I/O deadlines.
+
+### Bounded metadata fetch
+
+`fetch-https-bytes` retrieves small metadata as immutable bytes, with a required `#:maximum-bytes` and finite connection, body-stall and total timeouts. HTTPS and hostname verification apply at every redirect. Returned bytes are not an authenticated manifest: verify signatures and parse separately. See [bounded metadata fetch](docs/bounded-metadata-fetch.md).
+
 ### Unmanaged installation and updates
 
 | Module | Entry points |
@@ -39,6 +45,10 @@ Native builders operate on caller-prepared payloads or manifests: DEB, RPM, AppI
 | `waybill/install/journaled-update` | `apply-journaled-file-update!`, `apply-journaled-directory-update!`, `pending-update-phase`, `recover-journaled-update!` |
 
 The caller owns trust, process control, authenticated version checks and a trusted parent directory. Directory installs consume a prepared sibling directory. All cooperating operations share a persistent lock; journaled updates reject invalid or conflicting raw transaction states before stopping the application. Recover unfinished journaled updates before invoking raw installers. Native package managers retain update and uninstall ownership. See [health probes](docs/process-health-check.md), [lifecycle orchestration](docs/update-lifecycle.md) and [persistent recovery](docs/persistent-update-intent.md). These transactions handle process interruption, not power-loss durability.
+
+### Release sibling URLs
+
+`waybill/release-url` provides `release-sibling-url` for deriving an HTTPS sidecar URL from a caller-approved release file URL and a single unreserved filename. It retains the parsed origin and directory, discards query and fragment, and rejects ambiguous path components. It does not authenticate metadata or restrict subsequent redirects. See [release sibling URLs](docs/release-sibling-url.md).
 
 ## Develop from source
 

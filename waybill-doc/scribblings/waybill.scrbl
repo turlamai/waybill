@@ -38,11 +38,37 @@ and optional @tt{#:validate}. The validation callback receives the file path;
 returning false or raising rejects the artifact. The callback must not modify
 the file. Download and receive publish only after verification.
 
+@section{Bounded metadata fetch}
+
+@tt{fetch-https-bytes} accepts an HTTPS URL and required
+@tt{#:maximum-bytes} (a positive exact integer). It returns immutable bytes
+only after a complete successful response within that limit. The optional
+@tt{#:connect-timeout-seconds}, @tt{#:stall-timeout-seconds}, and
+@tt{#:total-timeout-seconds} default to 10, 10, and 30 seconds and must be
+finite positive numbers. @tt{#:trusted-ca-file} replaces the default roots
+for this fetch; HTTPS and hostname verification remain mandatory at every
+hop. No destination file is created. These are transport-authenticated
+bytes, not verified release metadata; authenticate the signed envelope
+before parsing or trusting artifact selection.
+
 @section{Responsibility}
 
 The caller authenticates feed bytes and chooses artifacts. Waybill provides
 unmanaged installation and recovery primitives. Products own trust policy,
 process control, release identity verification and native platform adapters.
+
+@section{Signed manifest envelopes}
+
+@tt{waybill/manifest/envelope} provides @tt{verify-signed-envelope};
+@tt{waybill/manifest/ed25519} provides @tt{verify-ed25519-envelope}.
+Both accept @tt{#:maximum-bytes}, a positive exact integer. The default
+@tt{default-envelope-maximum-bytes} (exported by the envelope module) is
+4 MiB. The limit covers the entire encoded JSON envelope, including
+metadata and base64 text. The verifier reads at most one byte beyond the
+limit and rejects oversized input before invoking the trusted-key resolver,
+signature verifier or payload parser. It does not close the input port or
+impose I/O deadlines; the caller owns those responsibilities. The default
+limit and signature format are unchanged.
 
 @section{Update channels}
 
@@ -54,6 +80,17 @@ Stable accepts releases, beta also accepts beta prerelease identifiers,
 and dev accepts all valid versions. Build metadata does not affect channel
 eligibility. The caller still chooses the desired channel and authenticates
 feed metadata before using the policy. SemVer validation remains in Keel.
+
+@section{Release sibling URLs}
+
+@tt{waybill/release-url} exports @tt{release-sibling-url}. Given a
+caller-approved absolute HTTPS release file URL and a single filename
+consisting of ASCII unreserved characters, it replaces the final path
+segment, retains the parsed origin and directory, and discards query and
+fragment. Empty segments, dot segments, decoded reserved characters and
+path parameters are rejected. It performs no network I/O, authentication
+or redirect enforcement. For opaque or presigned URLs, supply an explicit
+caller-approved URL instead.
 
 @section{Single-file removal}
 

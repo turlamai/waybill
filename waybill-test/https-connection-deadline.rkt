@@ -34,6 +34,32 @@
                               #:connect-timeout-seconds 1
                               #:stall-timeout-seconds 20
                               #:total-timeout-seconds 30)))
+      ;; A different connection to the same listener can remain queued;
+      ;; neither queued TLS handshake may bypass the fetch deadlines.
+      (check-exn #rx"fetch-https-bytes: connection/response header deadline exceeded"
+                 (lambda ()
+                   (fetch-https-bytes url #:maximum-bytes 3
+                                      #:connect-timeout-seconds 0.25
+                                      #:total-timeout-seconds 5)))
+      (check-exn #rx"fetch-https-bytes: fetch deadline exceeded"
+                 (lambda ()
+                   (fetch-https-bytes url #:maximum-bytes 3
+                                      #:connect-timeout-seconds 5
+                                      #:total-timeout-seconds 0.25)))
+      (for ([bad (in-list '(0 -1 +inf.0 +nan.0 "1" #f))])
+        (check-exn exn:fail:contract?
+                   (lambda () (fetch-https-bytes url #:maximum-bytes bad)))
+        (check-exn exn:fail:contract?
+                   (lambda () (fetch-https-bytes url #:maximum-bytes 3
+                                                 #:connect-timeout-seconds bad)))
+        (check-exn exn:fail:contract?
+                   (lambda () (fetch-https-bytes url #:maximum-bytes 3
+                                                 #:stall-timeout-seconds bad)))
+        (check-exn exn:fail:contract?
+                   (lambda () (fetch-https-bytes url #:maximum-bytes 3
+                                                 #:total-timeout-seconds bad))))
+      (check-exn #rx"HTTPS"
+                 (lambda () (fetch-https-bytes "http://localhost/metadata" #:maximum-bytes 3)))
       (check-equal? (file->string dest) "old")
       (check-equal? (directory-list root) (list (string->path "artifact"))))
     (lambda ()
