@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add capability-discovered structured archive construction with format/layout choices and explicit native tool and trusted-input requirements.
+
 - Add opt-in newline-delimited Agent download progress events with flushed, single-writer output and a terminal JSON result; preserve ordinary JSON mode.
 
 ## 0.3

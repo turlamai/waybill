@@ -27,7 +27,14 @@ records, flushed individually: zero or more @tt{download-progress}
 events with @tt{bytes_received} and @tt{expected_bytes}, then one
 @tt{result} record with the same success or error envelope and an
 @tt{event} field. Progress reports received bytes, not verification
-or publication. The process exit statuses are unchanged. Consumers
+or publication. The process exit statuses are unchanged.
+@tt{--json build-archive ROOT DESTINATION FORMAT LAYOUT} additionally
+supports @tt{zip}, @tt{tar.gz}, @tt{tar.xz} and @tt{tar.bz2}, with
+@tt{directory} or @tt{contents} layout. Its result reports @tt{built},
+@tt{format} and @tt{layout}. The capability describes required native
+tools and trusted inputs; no signature, reproducibility or installation
+claim is implied. Native tools must be provided by the caller.
+Archive construction in event mode emits only a terminal record. Consumers
 must continuously drain stdout; the progress handoff is synchronous
 and a blocked output consumer may delay process completion. Callers must
 authenticate metadata before verifying or downloading artifacts.

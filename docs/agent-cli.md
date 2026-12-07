@@ -11,7 +11,7 @@ raco waybill --json download HTTPS_URL FILE SIZE SHA256 MAX_BYTES --ca-file PEM_
 printf '%s\n' '{"schema_version":1,"command":"capabilities","args":[]}' | raco waybill --json request
 ```
 
-Discover supported operations before invoking them. Only the three commands
+Discover supported operations before invoking them. Only commands
 advertised by capabilities are supported in machine mode. The request
 transport accepts one JSON object through EOF, at most 65536 bytes, with
 exactly the keys `schema_version`, `command`, and `args`. Schema version is
@@ -49,8 +49,38 @@ network deadlines are 10, 60 and 1800 seconds. No retries are automatic.
 The caller must authenticate metadata before invoking verify or download.
 The result's verified field means size and SHA-256 matched the supplied
 values, not that Waybill authenticated the metadata or checked platform
-signatures. Native packaging and lifecycle commands and JSON-configurable deadlines
-are not part of the current machine command surface.
+signatures. Native installer packaging, lifecycle commands and JSON-configurable
+deadlines are not part of the current machine command surface.
+
+## Structured portable archives
+
+```sh
+raco waybill --json build-archive ROOT DESTINATION FORMAT LAYOUT
+```
+
+Capability discovery lists the allowed FORMAT values (`zip`, `tar.gz`,
+`tar.xz`, `tar.bz2`) and LAYOUT values (`directory`, `contents`),
+and flags this command as mutating files, requiring native tools and
+requiring trusted inputs. Provision the appropriate tar/zip executable
+and compression support. Discovery does not probe tools or guarantee
+that a particular host can produce each format.
+
+The builder uses the existing archive staging and publication contract.
+The destination must be outside the source directory. Unsupported
+format/layout values are invalid requests (exit 2); filesystem and
+native tool failures are operational failures (exit 4). Tool output is
+not serialized or mixed with the protocol. The successful result is:
+
+```json
+{"schema_version":1,"ok":true,"result":{"command":"build-archive","built":true,"format":"tar.gz","layout":"contents"}}
+```
+
+The result means the native builder produced a nonempty archive and
+published it; it does not attest to signatures, reproducibility,
+archive safety for arbitrary untrusted inputs, or installation success.
+It does not perform any post-publication hashing. In event mode
+archive construction emits just the terminal result. The stdin request
+transport accepts the same four positional arguments.
 
 ## Opt-in progress events
 

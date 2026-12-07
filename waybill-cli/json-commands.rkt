@@ -1,6 +1,6 @@
 #lang racket/base
 
-(require json racket/match racket/list racket/port waybill)
+(require json racket/match racket/list racket/port waybill waybill/packaging/archive)
 (provide run-json-cli)
 
 (define schema-version 1)
@@ -10,13 +10,20 @@
   (raise (exn:fail:request "invalid JSON CLI request" (current-continuation-marks))))
 
 ;; Describe only implemented machine-mode commands, not human-only builders.
+(define archive-formats '("zip" "tar.gz" "tar.xz" "tar.bz2"))
+(define archive-layouts '("directory" "contents"))
 (define command-specs
   (list
    (hasheq 'name "capabilities" 'arguments '() 'mutates_files #f)
    (hasheq 'name "verify" 'arguments '("FILE" "SIZE" "SHA256") 'mutates_files #f)
    (hasheq 'name "download"
            'arguments '("HTTPS_URL" "FILE" "SIZE" "SHA256" "MAX_BYTES")
-           'optional_arguments '("--ca-file" "PEM_FILE") 'mutates_files #t)))
+           'optional_arguments '("--ca-file" "PEM_FILE") 'mutates_files #t)
+   (hasheq 'name "build-archive"
+           'arguments '("ROOT" "DESTINATION" "FORMAT" "LAYOUT")
+           'choices (hasheq 'FORMAT archive-formats 'LAYOUT archive-layouts)
+           'mutates_files #t 'requires_native_tools #t
+           'trusted_inputs_required #t)))
 
 (define (capabilities)
   (hasheq 'protocol "waybill-cli"
@@ -82,6 +89,16 @@
      (perform-download progress url path size digest maximum)]
     [(list "download" url path size digest maximum "--ca-file" ca)
      (perform-download progress url path size digest maximum ca)]
+    [(list "build-archive" root destination format layout)
+     (unless (and (member format archive-formats)
+                  (member layout archive-layouts))
+       (invalid-request))
+     (build-archive! root destination #:format (string->symbol format)
+                     #:layout (string->symbol layout))
+     ;; No further I/O after publication; don't turn a committed build
+     ;; into an error by hashing or inspecting its destination afterward.
+     (hasheq 'command "build-archive" 'built #t
+             'format format 'layout layout)]
     [_ (invalid-request)]))
 
 (define (transfer-details e)
@@ -103,8 +120,8 @@
           (lambda (e) (values #f 'error (transfer-details e) 3))]
          [exn:fail?
           (lambda (_) (values #f 'error (hasheq 'code "operational-failure") 4))])
-      ;; Keep incidental output out of the protocol. This mode exposes no
-      ;; user callbacks or native package builders.
+      ;; Keep incidental output (including archive tool diagnostics) out
+      ;; of the protocol. This mode exposes no caller-defined callbacks.
       (define result
         (parameterize ([current-output-port (open-output-nowhere)]
                        [current-error-port (open-output-nowhere)])
