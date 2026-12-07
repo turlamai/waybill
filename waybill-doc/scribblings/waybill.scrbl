@@ -278,3 +278,22 @@ of @tt{tools-found} means only that the listed executables were located;
 versions, extensions, SDKs, codecs, permissions and trusted build inputs
 still require separate verification. Both machine output modes and the
 stdin request transport support this command.
+
+@section{Agent signature operations}
+
+@tt{--json verify-envelope ENVELOPE KEY_ID PUBLIC_KEY_FILE MAX_BYTES}
+verifies the bounded encoded envelope against the explicitly trusted
+key ID and raw 32-byte Ed25519 public key. The CLI limits the encoded
+input to at most the default 4 MiB envelope cap. Successful verification
+reports the payload byte count, not the payload, its interpretation or
+release eligibility. Rejected envelopes return exit status 3 and code
+@tt{envelope-rejected}; missing files and invalid public key files return
+operational failure (4). Invalid CLI arguments return 2.
+
+@tt{--json sign-gpg ARTIFACT DESTINATION KEY} optionally accepts
+@tt{--homedir DIRECTORY}. It delegates to the existing staged detached
+signature builder using caller-provisioned GPG keys and agent state.
+No passphrase or private key is accepted in either machine transport.
+Success means the builder published a detached signature, not that a
+recipient has independently authenticated it. Credential provisioning,
+key trust, and product policy remain caller-owned.

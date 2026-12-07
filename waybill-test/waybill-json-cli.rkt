@@ -1,6 +1,6 @@
 #lang racket/base
 (module+ test
-  (require rackunit json racket/file racket/port waybill-cli/commands)
+  (require rackunit json racket/file racket/port racket/list waybill-cli/commands)
   (define root (make-temporary-file "waybill-json-cli-~a" 'directory))
   (define digest "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
   (define (call args [input #""])
@@ -34,7 +34,8 @@
                     '("capabilities" "verify" "download" "build-archive"
                       "build-deb" "build-rpm" "build-appimage" "build-flatpak"
                       "build-snap" "build-pacman" "build-msi" "build-nsis"
-                      "build-msix" "build-msix-bundle" "build-dmg" "build-pkg" "doctor"))
+                      "build-msix" "build-msix-bundle" "build-dmg" "build-pkg" "doctor"
+                      "verify-envelope" "sign-gpg"))
       (define archive-cap (list-ref (hash-ref caps 'commands) 3))
       (check-true (hash-ref archive-cap 'requires_native_tools))
       (check-true (hash-ref archive-cap 'trusted_inputs_required))

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add bounded explicit-key Ed25519 envelope verification and preconfigured GPG detached signing to the machine CLI without accepting private key bytes or passphrases.
+
 - Add a read-only Agent doctor command reporting per-builder executable availability and missing tools without running tools or exposing paths.
 
 - Expose all 12 native installer/package builders through the Agent CLI with a unified capability registry, native-tool requirements and constrained positional arguments.

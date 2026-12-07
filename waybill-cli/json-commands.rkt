@@ -1,7 +1,7 @@
 #lang racket/base
 
 (require json racket/match racket/list racket/port waybill waybill/packaging/archive
-         "native-commands.rkt" "doctor.rkt")
+         "native-commands.rkt" "doctor.rkt" "signature-commands.rkt")
 (provide run-json-cli)
 
 (define schema-version 1)
@@ -29,7 +29,8 @@
            'mutates_files #t 'requires_native_tools #t
            'trusted_inputs_required #t))
    native-command-specs
-   (list (hasheq 'name "doctor" 'arguments '() 'mutates_files #f))))
+   (list (hasheq 'name "doctor" 'arguments '() 'mutates_files #f))
+   signature-command-specs))
 
 (define (capabilities)
   (hasheq 'protocol "waybill-cli"
@@ -106,7 +107,8 @@
      ;; into an error by hashing or inspecting its destination afterward.
      (hasheq 'command "build-archive" 'built #t
              'format format 'layout layout)]
-    [_ (or (dispatch-native-command args invalid-request)
+    [_ (or (dispatch-signature-command args invalid-request size-value)
+           (dispatch-native-command args invalid-request)
            (invalid-request))]))
 
 (define (transfer-details e)
@@ -126,6 +128,8 @@
           (lambda (_) (values #f 'error (hasheq 'code "invalid-request") 2))]
          [exn:fail:waybill:transfer?
           (lambda (e) (values #f 'error (transfer-details e) 3))]
+         [exn:fail:envelope-rejected?
+          (lambda (_) (values #f 'error (hasheq 'code "envelope-rejected") 3))]
          [exn:fail?
           (lambda (_) (values #f 'error (hasheq 'code "operational-failure") 4))])
       ;; Keep incidental output (including archive tool diagnostics) out

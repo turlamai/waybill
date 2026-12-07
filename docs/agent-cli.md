@@ -33,7 +33,7 @@ A failed response has an error object rather than a result:
 ```
 
 The process exit status is 0 on success, 2 for invalid requests, 3 for
-structured transfer failures and 4 for other operational failures. Transfer
+structured transfer or envelope verification failures and 4 for other operational failures. Transfer
 error codes are the library reason symbols rendered as strings. HTTP status
 and Retry-After are null when absent; an unusable Retry-After is "invalid".
 Retryability describes the library classification, not permission to retry
@@ -202,3 +202,43 @@ credentials, platform compatibility or build inputs. The host architecture
 is the Racket runtime architecture, which can differ from physical hardware.
 Do not treat tools-found as build qualification. Use an appropriately
 provisioned and isolated environment, and check the actual build result.
+
+## Explicit-key envelope verification and detached signing
+
+```sh
+raco waybill --json verify-envelope ENVELOPE KEY_ID PUBLIC_KEY_FILE MAX_BYTES
+raco waybill --json sign-gpg ARTIFACT DESTINATION KEY
+raco waybill --json sign-gpg ARTIFACT DESTINATION KEY --homedir DIRECTORY
+```
+
+The public key file contains exactly 32 raw Ed25519 public key bytes, not
+PEM or hexadecimal text. The caller explicitly trusts this key for the
+supplied nonempty key ID. MAX_BYTES must be positive and at most 4194304,
+covering the complete encoded envelope. No trust is inferred from metadata
+or downloaded keys. The verifier authenticates the original payload bytes
+before returning their size; it does not interpret or expose the payload.
+Successful verification does not establish application identity, release
+eligibility, freshness or artifact integrity. The result is:
+
+```json
+{"schema_version":1,"ok":true,"result":{"command":"verify-envelope","verified":true,"algorithm":"ed25519","payload_bytes":3}}
+```
+
+Malformed, oversized, untrusted or invalidly signed envelopes return exit 3
+with code envelope-rejected. File-open/read failures and wrong-sized public
+key files are operational failures (4); malformed CLI arguments return 2.
+No envelope contents, key IDs, keys, file paths or raw errors are returned.
+
+GPG signing uses the existing caller-provisioned keyring or GPG agent.
+KEY is a nonempty key selector, not a secret. Optional homedir selects an
+existing caller-controlled keyring environment. Neither CLI transport
+accepts a passphrase or private-key bytes. The underlying builder uses an
+empty tool stdin and suppresses native diagnostics. It publishes a detached
+ASCII-armored signature only after successful native tool execution. Its
+result reports command, signed:true and format:"openpgp-detached"; it is
+not a recipient-side verification or trust decision. Do not retry signing
+blindly. Caller controls key selection, provisioning, process isolation and
+trust policy. GPG may access or modify its own keyring/agent state; no native
+timeout or credential provisioning is implied. Both commands emit only a
+terminal result in event mode. Windows Authenticode and macOS signing remain
+library operations for now.
