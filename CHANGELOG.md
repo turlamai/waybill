@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3
+
 - Add a versioned JSON CLI protocol for command discovery, artifact verification and download, bounded stdin requests and stable exit statuses.
 
 - Honor valid HTTP Retry-After delays for eligible failed responses and propagate invalid or over-budget requests without retrying early.
@@ -21,6 +23,8 @@
 - Add bounded HTTPS byte retrieval for small unverified metadata, with explicit size and finite deadline policies and no destination file.
 
 - Add an origin-preserving release sibling URL helper for canonical HTTPS release paths, without inherited query credentials or fragments.
+
+- Qualify the installed JSON CLI subprocess protocol and independently installed candidate API; consumer migration and real product upgrade qualification remain separate gates.
 
 ## 0.2
 
