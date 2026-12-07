@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add authenticated Agent plain-directory installation, removal and raw recovery with shared locks, expected old state and bounded tree verification.
+
 - Add bounded plain-tree-v1 directory integrity digest/verification and Agent verify-directory command, rejecting links and unsupported filesystem entries.
 
 - Add guarded raw single-file transaction recovery with explicit quiescence and authenticated expected survivor; refuse lifecycle and opposite-kind conflicts.

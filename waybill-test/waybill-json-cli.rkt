@@ -37,6 +37,7 @@
                       "build-msix" "build-msix-bundle" "build-dmg" "build-pkg" "doctor"
                       "verify-envelope" "sign-gpg" "sign-authenticode" "sign-notarize-dmg"
                       "install-file" "uninstall-file" "update-status" "recover-file"
+                      "install-directory" "uninstall-directory" "recover-directory"
                       "verify-directory"))
       (define archive-cap (list-ref (hash-ref caps 'commands) 3))
       (check-true (hash-ref archive-cap 'requires_native_tools))

@@ -345,3 +345,19 @@ The machine command @tt{verify-directory ROOT SHA256 MAX_BYTES} checks
 an independently authenticated expected digest; it does not install
 or remove a directory. Keep trees quiescent and trusted. The profile
 is not a complete platform bundle, ACL or extended attribute verifier.
+
+@section{Agent plain directory transactions}
+
+The machine commands @tt{install-directory}, @tt{uninstall-directory}
+and @tt{recover-directory} require explicit quiescence and an authenticated
+plain-tree-v1 digest with a maximum aggregate file size. Installation
+requires an absent destination or verified old tree and consumes the
+prepared sibling directory after validation. Source and installed tree
+are checked before commit. Removal authenticates the installed tree.
+Raw recovery authenticates the expected survivor before recovery and
+checks the resulting state; explicit absence is supported. These commands
+are limited to caller-owned unmanaged plain trees and trusted markers,
+not arbitrary directories, user data or native package-manager trees.
+They do not perform runtime health checks or journaled lifecycle
+reconciliation. Unsupported platform bundle metadata remains outside
+the plain-tree-v1 profile.

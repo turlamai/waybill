@@ -363,3 +363,44 @@ No directory installation or removal is performed. Links, special files,
 and unsupported names are rejected; not all native application bundles
 are representable. Ownership, ACLs, xattrs and other platform metadata are
 outside this profile. Use platform-specific authentication as necessary.
+
+## Authenticated plain directory transactions
+
+```sh
+raco waybill --json install-directory SOURCE DESTINATION SHA256 MAX_BYTES quiescent absent
+raco waybill --json install-directory SOURCE DESTINATION SHA256 MAX_BYTES quiescent OLD_SHA256 OLD_MAX_BYTES
+raco waybill --json uninstall-directory DESTINATION SHA256 MAX_BYTES quiescent
+raco waybill --json recover-directory DESTINATION quiescent absent
+raco waybill --json recover-directory DESTINATION quiescent SHA256 MAX_BYTES
+```
+
+All digests are independently authenticated plain-tree-v1 digests, not
+archive hashes. Each maximum bounds the corresponding tree's aggregate
+logical file size. The same trusted-parent, exclusive caller control,
+quiescence and unmanaged-installation restrictions apply as for files.
+Do not use for user data or native package-manager installations.
+A fresh installation requires absence; replacement validates the entire
+old tree under the lock. The prepared source must be a sibling directory
+on the same filesystem. Its verified tree is moved, not copied: source
+ownership transfers at the first rename, and a failed operation after
+that point can consume the source. Reprepare and authenticate it before
+retrying. Verify the installed tree before the transaction commits.
+These are integrity checks, not executable runtime health checks.
+
+Removal verifies the entire existing tree before authorizing recursive
+removal, or returns absent if no directory exists. Raw recovery predicts
+the survivor using the same marker rules as file recovery, checks the
+expected tree (or absence) before mutation, and checks the final state.
+Opposite-kind and journaled-lifecycle conflicts are rejected. Only use
+trusted transaction markers and reserved directories; recovery may
+remove discarded staging or backup trees. A lone unexplained backup
+is never deleted. No automatic restart or retained historical version
+is implied. A successful install reports installed:true and profile;
+removal and recovery use the file-equivalent outcome fields. Tree
+verification errors return 3, malformed requests 2, other operational
+errors 4. A failure after commit is not necessarily a rollback.
+
+The plain profile deliberately excludes links, special files and several
+platform-specific attributes. It does not qualify arbitrary macOS bundles,
+Windows ACLs or signing metadata. Platform-specific verification and
+product lifecycle reconciliation remain the caller's responsibility.
