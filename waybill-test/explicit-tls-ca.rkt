@@ -22,6 +22,7 @@
         (ssl-load-private-key! ctx (p "server.key"))
         (define listener (ssl-listen 0 4 #t "127.0.0.1" ctx))
         (define-values (_host port _remote-host _remote-port) (ssl-addresses listener #t))
+        (define release-stalled-body (make-semaphore 0))
         (define worker
           (thread
            (lambda ()
@@ -40,6 +41,15 @@
                         (write-bytes #"HTTP/1.1 302 Found\r\nLocation: /artifact\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)]
                        [(and (bytes? request) (regexp-match? #rx#"^GET /downgrade " request))
                         (write-bytes #"HTTP/1.1 302 Found\r\nLocation: http://localhost/artifact\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)]
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /missing " request))
+                        (write-bytes #"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)]
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /empty " request))
+                        (write-bytes #"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" out)]
+                       [(and (bytes? request) (regexp-match? #rx#"^GET /stall-body " request))
+                        (write-bytes #"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\na" out)
+                        (flush-output out)
+                        ;; Hold the incomplete body until the client test exits.
+                        (sync release-stalled-body)]
                        [(and (bytes? request) (regexp-match? #rx#"^GET /stall-headers " request))
                         ;; TLS has completed and the full request was received.
                         ;; Do not send any response headers; wait for cleanup.
@@ -96,6 +106,38 @@
             (check-exn #rx"HTTPS" (lambda () (bounded-download "downgrade")))
             (check-equal? (file->bytes dest) #"previous")
             (define before (directory-list root))
+            (define (fetch route #:limit [limit 3] #:host [host "localhost"]
+                           #:ca [ca (p "server.pem")])
+              (fetch-https-bytes (format "https://~a:~a/~a" host port route)
+                                 #:maximum-bytes limit #:trusted-ca-file ca))
+            (define fetched (fetch "artifact"))
+            (check-equal? fetched #"abc")
+            (check-true (immutable? fetched))
+            (check-equal? (fetch "artifact" #:limit 4) #"abc")
+            (check-equal? (fetch "empty") #"")
+            (check-equal? (fetch "redirect") #"abc")
+            (check-exn #rx"fetch-https-bytes: response exceeds permitted byte limit"
+                       (lambda () (fetch "artifact" #:limit 2)))
+            (check-exn #rx"fetch-https-bytes: unexpected HTTP status: 404"
+                       (lambda () (fetch "missing")))
+            (check-exn #rx"HTTPS" (lambda () (fetch "downgrade")))
+            (check-exn #rx"(?i:certificate|verify|hostname)"
+                       (lambda () (fetch "artifact" #:ca (p "other.pem"))))
+            (check-exn #rx"(?i:certificate|verify|hostname)"
+                       (lambda () (fetch "artifact" #:host "127.0.0.1")))
+            (check-equal? (directory-list root) before)
+            (dynamic-wind
+              void
+              (lambda ()
+                (check-exn #rx"fetch-https-bytes: download stalled"
+                           (lambda ()
+                             (fetch-https-bytes (format "https://localhost:~a/stall-body" port)
+                                                #:maximum-bytes 3
+                                                #:connect-timeout-seconds 5
+                                                #:stall-timeout-seconds 0.5
+                                                #:total-timeout-seconds 10
+                                                #:trusted-ca-file (p "server.pem")))))
+              (lambda () (semaphore-post release-stalled-body)))
             ;; The stall handler must be last: its server connection is
             ;; intentionally held open until this fixture is torn down.
             (check-exn #rx"connection/response header deadline exceeded"

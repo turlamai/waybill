@@ -4,6 +4,12 @@
 
 - Reject non-finite or otherwise invalid transfer timeouts before staging or network access, and measure body total deadlines with a monotonic clock.
 
+- Expose a caller-configurable encoded manifest byte limit in the Ed25519 verifier, using the same default and early rejection as the generic envelope verifier.
+
+- Add bounded HTTPS byte retrieval for small unverified metadata, with explicit size and finite deadline policies and no destination file.
+
+- Add an origin-preserving release sibling URL helper for canonical HTTPS release paths, without inherited query credentials or fragments.
+
 ## 0.2
 
 - Add MSIX, MSIX bundles, Pacman and portable archive construction, with CLI entry points and sized DMG support.

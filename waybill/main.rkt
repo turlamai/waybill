@@ -2,7 +2,8 @@
 
 ;; Transfer primitives adapted from Rivet (MIT), revision 36954cb1f19cf28bd0fb7b53696d81db5a55365e.
 (require racket/file racket/path racket/port racket/string net/url net/http-client openssl racket/async-channel)
-(provide receive-artifact! verify-artifact! download-artifact!)
+(provide receive-artifact! verify-artifact! download-artifact!
+         fetch-https-bytes)
 
 (define (finite-positive-real? value)
   (and (real? value) (positive? value) (< value +inf.0)))
@@ -150,7 +151,7 @@
 ;; The outer download custodian owns the worker and all connections.
 ;; A per-hop deadline covers DNS, TCP, TLS and response headers, independently
 ;; of body stall detection. On failure the outer owner closes all resources.
-(define (call-with-connection-deadline seconds thunk)
+(define (call-with-connection-deadline seconds thunk who)
   (cond
     [(not seconds) (thunk)]
     [else
@@ -162,16 +163,19 @@
             (lambda results (async-channel-put ready (cons 'ok results)))))))
      (define outcome (sync/timeout/enable-break seconds ready))
      (unless outcome
-       (error 'download-artifact! "connection/response header deadline exceeded (~a seconds)" seconds))
+       (error who "connection/response header deadline exceeded (~a seconds)" seconds))
      (if (eq? (car outcome) 'error)
          (raise (cdr outcome))
          (apply values (cdr outcome)))]))
 
-(define (call-with-https-response url-string consume context connect [remaining 10])
+(define (call-with-https-response url-string consume context connect [remaining 10]
+                                  #:who [who 'download-artifact!])
   (define u (string->url url-string))
   (unless (and (equal? (url-scheme u) "https") (url-host u)
                (not (url-user u)))
-    (error 'download-artifact! "artifact URL must use HTTPS without userinfo"))
+    (error who (if (eq? who 'download-artifact!)
+                   "artifact URL must use HTTPS without userinfo"
+                   "URL must use HTTPS without userinfo")))
   (define-values (conn status headers in)
     (call-with-connection-deadline
      connect
@@ -183,7 +187,8 @@
           (url->string (struct-copy url u [scheme #f] [host #f] [port #f]
                                     [user #f] [fragment #f]))
           #:headers '("User-Agent: Waybill/1" "Accept-Encoding: identity")))
-       (values conn status headers in))))
+       (values conn status headers in))
+     who))
   (define next
     (dynamic-wind
       void
@@ -196,20 +201,21 @@
             (cond
               [(memv code '(301 302 303 307 308))
                (unless (positive? remaining)
-                 (error 'download-artifact! "redirect limit exceeded"))
+                 (error who "redirect limit exceeded"))
                (define location
                  (for/or ([h (in-list headers)])
                    (define match (regexp-match #rx#"^(?i:location):[ \t]*(.*)$" h))
                    (and match (string-trim (bytes->string/latin-1 (cadr match))))))
-               (unless location (error 'download-artifact! "redirect lacks Location"))
+               (unless location (error who "redirect lacks Location"))
                (url->string (combine-url/relative u location))]
               [(equal? code 200)
                (consume in)
                #f]
-              [else (error 'download-artifact! "unexpected HTTP status: ~a" code)]))
+              [else (error who "unexpected HTTP status: ~a" code)]))
           (lambda () (close-input-port in))))
       (lambda () (http-conn-close! conn))))
-  (when next (call-with-https-response next consume context connect (sub1 remaining))))
+  (when next
+    (call-with-https-response next consume context connect (sub1 remaining) #:who who)))
 
 (define (download-artifact! url destination
                             #:size size #:sha256 digest #:maximum-bytes maximum
@@ -270,3 +276,47 @@
         (custodian-shutdown-all owner)
         (when (and staging (directory-exists? staging))
           (delete-directory/files staging))))))
+
+;; For small metadata whose authenticated size/digest are not known yet.
+;; Transport is authenticated by TLS; returned bytes are not a verified
+;; manifest or artifact. The caller must authenticate and parse separately.
+(define (fetch-https-bytes url
+                           #:maximum-bytes maximum
+                           #:connect-timeout-seconds [connect 10]
+                           #:stall-timeout-seconds [stall 10]
+                           #:total-timeout-seconds [total 30]
+                           #:trusted-ca-file [trusted-ca-file #f])
+  (unless (string? url)
+    (raise-argument-error 'fetch-https-bytes "string?" url))
+  (unless (exact-positive-integer? maximum)
+    (raise-argument-error 'fetch-https-bytes "exact-positive-integer?" maximum))
+  (for ([seconds (in-list (list connect stall total))])
+    (unless (and (real? seconds) (positive? seconds) (< seconds +inf.0))
+      (raise-argument-error 'fetch-https-bytes "finite-positive-real?" seconds)))
+  (unless (or (not trusted-ca-file) (path-string? trusted-ca-file))
+    (raise-argument-error 'fetch-https-bytes "(or/c #f path-string?)" trusted-ca-file))
+  (define context (make-download-context trusted-ca-file))
+  (define owner (make-custodian))
+  (define result (make-async-channel))
+  (dynamic-wind
+    void
+    (lambda ()
+      (parameterize ([current-custodian owner])
+        (thread
+         (lambda ()
+           (with-handlers ([exn? (lambda (e) (async-channel-put result (cons 'error e)))])
+             (define out (open-output-bytes))
+             (call-with-https-response
+              url
+              (lambda (in)
+                (copy-limited! in out maximum #:who 'fetch-https-bytes
+                               #:progress-every maximum #:stall-seconds stall))
+              context connect #:who 'fetch-https-bytes)
+             (async-channel-put result (cons 'ok (bytes->immutable-bytes (get-output-bytes out))))))))
+      (define outcome (sync/timeout/enable-break total result))
+      (unless outcome (error 'fetch-https-bytes "fetch deadline exceeded"))
+      (if (eq? (car outcome) 'error)
+          (raise (cdr outcome))
+          (cdr outcome)))
+    (lambda ()
+      (parameterize-break #f (custodian-shutdown-all owner)))))

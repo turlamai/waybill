@@ -26,6 +26,12 @@ raco pkg install waybill
 
 `download-artifact!` 通过 HTTPS 获取制品；`receive-artifact!` 接收调用者提供的输入端口；`verify-artifact!` 校验现有文件。调用者负责认证元数据，提供大小、SHA-256 和可选签名验证回调。回调返回 `#f` 或抛出异常时拒绝制品。通过全部验证后才替换目标文件。访问私有 HTTPS 服务时，可通过库的 `#:trusted-ca-file` 参数，或在 `raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES` 后追加 `--ca-file PEM_FILE`。指定的 PEM 根证书仅替代本次下载的默认信任根，证书及主机名验证仍为强制要求。HTTPS 下载还支持 `#:connect-timeout-seconds`，限制每一跳连接及响应头阶段，默认 `#f`，独立于传输停滞与总超时。停滞超时必须为有限正数秒，总超时必须为有限正数秒或 `#f`；非法参数在创建暂存文件或访问网络前被拒绝。参见[超时说明](docs/https-connection-deadline.md)。`waybill/manifest/ed25519` 提供签名发布清单验证；`waybill/channel` 和 `waybill/selection` 提供版本资格及制品选择，调用方必须先认证发布清单。
 
+`verify-ed25519-envelope` 与 `verify-signed-envelope` 均支持 `#:maximum-bytes`（正精确整数，默认 4 MiB），用于限制整个编码后的签名清单。超限时在查找公钥、验证签名或解析载荷前拒绝输入；输入端口及 I/O 超时由调用方管理。
+
+### 有界元数据获取
+
+`fetch-https-bytes` 将小型元数据获取为不可变字节串，要求指定 `#:maximum-bytes`，并提供有限的连接、传输停滞及总超时。每次重定向均强制 HTTPS 及主机名验证。返回字节不代表签名清单已经认证，调用方仍须验证签名后再解析。参见[有界元数据获取](docs/bounded-metadata-fetch.md)。
+
 ### 非包管理器管理的安装与更新
 
 | 模块 | 接口 |
@@ -37,6 +43,10 @@ raco pkg install waybill
 | `waybill/install/journaled-update` | `apply-journaled-file-update!`、`apply-journaled-directory-update!`、`pending-update-phase`、`recover-journaled-update!` |
 
 调用方负责信任策略、进程控制、实际安装版本认证及可信父目录。目录安装会消耗预先准备的同级目录。遵循协议的操作使用统一持久锁；持久化更新在停止应用前拒绝非法安装源及冲突事务，未完成的持久化更新必须先恢复。原生包管理器保留其管理软件的更新、卸载职责。参见[健康检查](docs/process-health-check.md)、[生命周期编排](docs/update-lifecycle.md)及[持久化恢复](docs/persistent-update-intent.md)。事务支持进程中断恢复，不保证断电持久性。
+
+### 同级发布制品 URL
+
+`waybill/release-url` 提供 `release-sibling-url`，从调用方批准的 HTTPS 发布文件 URL 和单个非保留字符文件名生成同级制品 URL。保留解析后的源站及目录，移除查询参数和片段，拒绝有歧义的路径组件。此接口不认证元数据，也不限制后续网络重定向。参见[同级发布制品 URL](docs/release-sibling-url.md)。
 
 ## 从源码开发
 
