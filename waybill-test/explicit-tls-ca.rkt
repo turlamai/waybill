@@ -424,7 +424,112 @@
                 (check-equal? (file->bytes binary-file) release-body)
                 (check-equal? release-artifact-requests 2)
                 (check-equal? (sort (map path->string (directory-list release-dir)) string<?)
-                              '("artifact.sig" "candidate")))
+                              '("artifact.sig" "candidate"))
+                ;; Continue from the authenticated download to the Agent
+                ;; transaction boundary. The product owns feed parsing,
+                ;; release selection, trusted metadata and quiescence.
+                (define (put-bytes path bytes)
+                  (call-with-output-file path (lambda (out) (write-bytes bytes out))
+                    #:mode 'binary #:exists 'replace))
+                (define (invoke args expected #:mode [mode "--json"])
+                  (define out (open-output-bytes))
+                  (define err (open-output-bytes))
+                  (define status
+                    (parameterize ([current-output-port out] [current-error-port err])
+                      (run-cli (list->vector (cons mode args)))))
+                  (check-equal? status expected)
+                  (check-equal? (get-output-bytes err) #"")
+                  (define in (open-input-bytes (get-output-bytes out)))
+                  (define record (read-json in))
+                  (check-true (eof-object? (read-json in)))
+                  (check-equal? (hash-ref record 'schema_version) 1)
+                  (check-equal? (hash-ref record 'ok) (= status 0))
+                  (when (equal? mode "--json-events")
+                    (check-equal? (hash-ref record 'event) "result"))
+                  (hash-ref record (if (= status 0) 'result 'error)))
+                (define envelope-file (build-path release-dir "manifest.json"))
+                (define public-file (build-path release-dir "trusted.pub"))
+                (put-bytes envelope-file release-manifest)
+                (put-bytes public-file release-public)
+                (define envelope-args
+                  (list "verify-envelope" (path->string envelope-file) "fixture-key"
+                        (path->string public-file) "65536"))
+                (check-true (hash-ref (invoke envelope-args 0) 'verified))
+                (put-bytes envelope-file invalid-manifest)
+                (check-equal? (hash-ref (invoke envelope-args 3) 'code) "envelope-rejected")
+                (put-bytes envelope-file release-manifest)
+                (define installed (build-path release-dir "installed"))
+                (define installed-path (path->string installed))
+                (define old-digest "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4")
+                (put-bytes installed #"old")
+                (define replace-args
+                  (list "install-file" (path->string binary-file) installed-path
+                        (number->string (hash-ref chosen 'size)) (hash-ref chosen 'sha256)
+                        "quiescent" "3" old-digest))
+                ;; The test Racket executable is a trusted fixture, never
+                ;; an executable selected from the downloaded release.
+                (define exe
+                  (path->complete-path
+                   (or (find-executable-path "racket")
+                       (error 'release-fixture "Racket executable not found"))))
+                (define exe-sha
+                  (call-with-input-file exe
+                    (lambda (in)
+                      (apply string-append
+                             (for/list ([b (in-bytes (sha256-bytes in))])
+                               (define h (number->string b 16))
+                               (if (= (string-length h) 1) (string-append "0" h) h))))
+                    #:mode 'binary))
+                (define (probe-args expression)
+                  (list "--probe" (path->string exe) (number->string (file-size exe))
+                        exe-sha "15" "-e" expression))
+                (check-equal?
+                 (hash-ref (invoke (append replace-args (probe-args "(exit 7)")) 4
+                                   #:mode "--json-events") 'code)
+                 "health-probe-failed")
+                (check-equal? (file->bytes installed) #"old")
+                (check-equal? (file->bytes binary-file) release-body)
+                (define (status)
+                  (invoke (list "update-status" installed-path) 0))
+                (check-false (hash-ref (status) 'file_transaction_present))
+                ;; A successful probe sees the installed candidate before
+                ;; commit; product restart remains explicitly caller-owned.
+                (check-true
+                 (hash-ref
+                  (invoke
+                   (append replace-args
+                           (probe-args "(exit (if (equal? (call-with-input-file \"installed\" (lambda (p) (read-bytes 3 p))) #\"abc\") 0 1))"))
+                   0 #:mode "--json-events")
+                  'health_probe_passed))
+                (check-equal? (file->bytes installed) release-body)
+                (check-false (hash-ref (status) 'file_transaction_present))
+                ;; Simulate the filesystem state of a later interrupted
+                ;; replacement, not a retained historical version.
+                (define backup (path-add-extension installed #".waybill-old" #"."))
+                (define pending (path-add-extension installed #".waybill-pending" #"."))
+                (rename-file-or-directory installed backup)
+                (put-bytes installed #"bad")
+                (put-bytes pending #"replace")
+                (check-true (hash-ref (status) 'file_transaction_present))
+                (define (recover digest)
+                  (list "recover-file" installed-path "quiescent" "3" digest))
+                (check-equal? (hash-ref (invoke (recover old-digest) 3) 'code)
+                              "digest-mismatch")
+                (check-equal? (file->bytes backup) release-body)
+                (check-equal? (file->bytes installed) #"bad")
+                (check-equal? (hash-ref (invoke (recover (hash-ref chosen 'sha256)) 0) 'outcome)
+                              "rolled-back")
+                (check-equal? (file->bytes installed) release-body)
+                (check-false (hash-ref (status) 'file_transaction_present))
+                (check-equal?
+                 (hash-ref (invoke (list "uninstall-file" installed-path "3"
+                                         (hash-ref chosen 'sha256) "quiescent") 0)
+                           'outcome)
+                 "removed")
+                (check-false (file-exists? installed))
+                (check-false (hash-ref (status) 'file_transaction_present))
+                (check-equal? (file->bytes binary-file) release-body)
+                (check-equal? release-artifact-requests 2))
               (lambda () (delete-directory/files release-dir)))
             (check-equal? (directory-list root) before)
             (dynamic-wind

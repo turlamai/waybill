@@ -167,3 +167,18 @@ provided by GitHub are the release artifacts; the package catalog remains
 an independently verified distribution origin. Pull requests validate
 release metadata without publication. Rerun or dispatch is a recovery
 option, not a normal manual tagging requirement.
+
+### Agent lifecycle composition fixture
+
+The loopback TLS signed-release fixture continues from caller-authenticated
+metadata and detached signature verification to machine-mode envelope
+verification, unmanaged file replacement, failed and successful precommit
+health probes, interrupted replacement recovery, and verified removal.
+The test checks the old installation survives a rejected probe, the
+candidate remains intact, incorrect survivor metadata refuses recovery,
+and the installed file is removed only after its digest is checked. It
+uses a synthetic local CA/key and a trusted test Racket executable; the
+interruption is a constructed filesystem state, not a process-kill test.
+This is conditional on the existing OpenSSL fixture prerequisite. It is
+not a production signing, native installer or actual application restart
+qualification. Independent product policy and trust are not replaced.

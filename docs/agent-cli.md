@@ -435,3 +435,14 @@ descendants, authenticate dynamic dependencies or guarantee an absolute
 wall-clock deadline. The probe must not spawn children, detach, modify
 installation/transaction paths or access untrusted inputs. Do not put
 credentials in arguments. Directory ownership and profile limits are unchanged.
+
+## Composed lifecycle acceptance fixture
+
+The signed loopback TLS fixture in `waybill-test/explicit-tls-ca.rkt`
+exercises library-owned bounded retrieval and caller-owned authentication
+and release selection, then machine-mode verification, installation with
+health probes, raw recovery and removal. It demonstrates that the CLI
+consumes authenticated metadata rather than treating a successful
+network transfer or envelope check as permission to install. The
+fixture uses synthetic bytes and a test diagnostic, not a real product
+installation. Application restart remains caller-owned.
