@@ -15,8 +15,8 @@ At the exact candidate commit:
   checksum, while separate catalog jobs check the public catalog origin.
   Manual dispatch accepts a full commit SHA for candidate-only checks or
   an empty input for catalog-only checks. Scheduled runs test the catalog.
-  Same-repository pull requests changing the workflow or package version run candidate-only
-  checks against the PR head commit, before merge. Both origins install
+  Same-repository pull requests changing the workflow, package version or
+  CLI run candidate-only checks against the PR head commit, before merge. Both origins install
   into user scope without checking out the repository. The candidate
   checksum is read from the documented package database API.
 - Pass native package qualification where applicable. DEB, RPM, NSIS,
@@ -106,6 +106,39 @@ After the exact final commit is qualified, create a release tag pointing to
 that commit, verify the catalog's actual revision and record the release URL.
 Do not claim Glaze/Rivet migration or real product installation/upgrade
 qualification on the strength of these source-package checks.
+
+## 0.3 candidate preparation
+
+The proposed package version is 0.3 and the proposed release tag is
+v0.3.0. The source candidate includes bounded metadata and file retrieval,
+structured transfer failures, cancellation, opt-in retries honoring
+Retry-After, and the version 1 Agent JSON CLI for capabilities, verify
+and download. These additions do not establish consumer feed-format,
+installation or signing parity.
+
+Keep the version change on a preparation branch until #71–75 are
+qualified and merged. A stacked version PR may run candidate checks
+before those dependencies merge, but must not be merged prematurely.
+Retarget it to main after the dependency chain is merged and verify
+that the final merge candidate matches the qualified tree. Run the
+source matrix, independent candidate installation, installed CLI
+subprocess tests and Windows native qualification on the version PR.
+The version PR is not publication. On merge, the automatic
+release workflow repeats the full exact-commit gates, including
+catalog checksum matching, before creating the stable tag and release.
+Do not publish a tag manually to bypass queued or failed checks.
+
+The 0.3 installed API acceptance check explicitly imports the new
+transfer, retry, URL and envelope interfaces. The existing test suite
+also exercises the real installed raco JSON process contract. When the
+OpenSSL CLI is available, a loopback TLS fixture additionally composes
+503 Retry-After recovery, original-byte Ed25519 manifest authentication,
+release eligibility and selection, sibling signature retrieval, artifact
+SHA-256 and signature validation, and destination preservation on
+signature rejection. This is synthetic release-flow coverage, not proof
+of a real product upgrade or consumer compatibility. Retain
+the older general smoke checks for historical manual candidate runs
+and catalog-only runs where the catalog can temporarily lag main.
 
 ## Automatic source releases
 

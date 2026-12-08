@@ -8,6 +8,22 @@ Waybill packages, signs, transfers and installs software artifacts using
 authenticated metadata supplied by the caller. It is independent of Rivet
 and Glaze.
 
+@section{Agent CLI}
+
+@tt{raco waybill --json capabilities} discovers the version 1 JSON
+protocol and supported commands. @tt{--json verify} and
+@tt{--json download} accept the original positional arguments;
+@tt{--json request} reads one JSON request object of at most 65536 bytes
+from standard input through EOF. A request contains the fields
+@tt{schema_version} (1), @tt{command}, and @tt{args} (an array of
+strings). Output is one JSON result object with @tt{schema_version},
+@tt{ok}, and either @tt{result} or @tt{error}. Exit codes are 0 for
+success, 2 for invalid requests, 3 for deliberate transfer failures,
+and 4 for other operational failures. Native exception messages are
+not included in machine output. Only advertised commands support this
+mode; human-mode packaging commands are unchanged. Callers must
+authenticate metadata before verifying or downloading artifacts.
+
 @section{API}
 
 @tt{download-artifact!} accepts an HTTPS URL and destination.
@@ -93,6 +109,14 @@ installation or other non-repeatable operations. No transfer retries
 automatically unless the caller opts in.
 
 @section{Bounded metadata fetch}
+
+The metadata and streaming file fetches validate a declared Content-Length
+against the cap and actual received byte count. They reject duplicate
+lengths, simultaneous length and transfer coding, unsolicited content
+encodings and transfer codings other than a single chunked coding.
+HTTPS requests disable transparent content decoding. Chunk framing and
+underlying transport allocation are handled by Racket's HTTP library;
+these checks do not authenticate the release content.
 
 @tt{fetch-https-bytes} accepts an HTTPS URL and required
 @tt{#:maximum-bytes} (a positive exact integer). It returns immutable bytes

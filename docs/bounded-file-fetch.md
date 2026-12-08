@@ -23,9 +23,13 @@ digest are available, use `download-artifact!` instead.
 The required byte cap is a positive exact integer. Content-Length,
 when present, is checked for validity, cap and agreement with actual
 streamed bytes. Ambiguous Content-Length/Transfer-Encoding framing and
-unsupported Content-Encoding are rejected. A missing length is
-allowed; the stream is still bounded independently. Framing checks
-are not cryptographic integrity checks.
+unsupported Content-Encoding or Transfer-Encoding are rejected.
+A missing length is allowed with close-delimited or single chunked
+transfer framing; the stream is still bounded independently. The byte
+cap bounds bytes accepted by Waybill, not all underlying HTTP/TLS
+allocation. Chunk framing is delegated to Racket's HTTP implementation.
+Transparent content decoding is disabled. Framing checks are not
+cryptographic integrity checks.
 
 Optional `#:validate` receives the staged path and must not modify it.
 Returning false or raising rejects publication. An independently

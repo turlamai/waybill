@@ -1,3 +1,4 @@
 #lang racket/base
 (require "commands.rkt")
-(run-cli (current-command-line-arguments))
+(define status (run-cli (current-command-line-arguments)))
+(when (exact-integer? status) (exit status))

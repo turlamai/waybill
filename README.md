@@ -24,6 +24,10 @@ Native builders operate on caller-prepared payloads or manifests: DEB, RPM, AppI
 
 `raco waybill --help` lists verification, download and all 13 packaging and archive construction commands. The corresponding library APIs live under `waybill/packaging/`.
 
+### Agent CLI
+
+`raco waybill --json capabilities` discovers versioned machine-readable commands. `--json verify` and `--json download` use the existing positional arguments; `--json request` reads a bounded JSON request from standard input. JSON mode emits one result object, stable error codes and documented exit statuses without exposing raw native diagnostics. Other commands retain their human-readable CLI. See [Agent CLI protocol](docs/agent-cli.md).
+
 ## API
 
 `download-artifact!` fetches an artifact over HTTPS; `receive-artifact!` consumes a caller-owned input port; `verify-artifact!` checks an existing file. Callers authenticate metadata (using `waybill/manifest/ed25519` where compatible) and supply the size, SHA-256 and optional signature validation callback. Returning `#f` or raising rejects the artifact. The destination is replaced only after validation. For private HTTPS endpoints, pass `#:trusted-ca-file` to the library or append `--ca-file PEM_FILE` to `raco waybill download HTTPS_URL FILE SIZE SHA256 MAX_BYTES`. The explicit PEM roots replace the default trust roots for that download; certificate and hostname verification remain mandatory. HTTPS downloads also support optional `#:connect-timeout-seconds` for each connection and response-header phase (default `#f`), independent of body stall and total deadlines. Stall timeouts must be finite positive seconds; total timeouts must be finite positive seconds or `#f`. Invalid limits are rejected before staging or network access. See [timeout behavior](docs/https-connection-deadline.md). See `waybill/channel` and `waybill/selection` for release eligibility and artifact selection. The caller authenticates feed metadata before selection.
@@ -40,7 +44,7 @@ All three receive/download/fetch entry points accept `#:cancel-evt` (default `#f
 
 ### Bounded metadata fetch
 
-`fetch-https-bytes` retrieves small metadata as immutable bytes, with a required `#:maximum-bytes` and finite connection, body-stall and total timeouts. HTTPS and hostname verification apply at every redirect. Returned bytes are not an authenticated manifest: verify signatures and parse separately. See [bounded metadata fetch](docs/bounded-metadata-fetch.md).
+`fetch-https-bytes` retrieves small metadata as immutable bytes, with a required `#:maximum-bytes` and finite connection, body-stall and total timeouts. HTTPS and hostname verification apply at every redirect. Declared response lengths are checked against the byte cap and actual streamed length, and ambiguous or unsupported encodings are rejected. Returned bytes are not an authenticated manifest: verify signatures and parse separately. See [bounded metadata fetch](docs/bounded-metadata-fetch.md).
 
 `fetch-https-file!` streams bounded sidecar files to a private staging directory and publishes only after framing, optional trusted SHA-256 and caller validation checks. Supply `#:sha256` explicitly (`#f` for unverified metadata). This is not a substitute for authenticated artifact download. See [bounded file retrieval](docs/bounded-file-fetch.md).
 

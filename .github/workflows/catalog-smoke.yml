@@ -17,7 +17,7 @@ on:
     branches: [main]
     paths: ['.github/workflows/catalog-smoke.yml', 'info.rkt', 'waybill/**', 'waybill-cli/**']
   pull_request:
-    paths: ['.github/workflows/catalog-smoke.yml', 'info.rkt']
+    paths: ['.github/workflows/catalog-smoke.yml', 'info.rkt', 'waybill-cli/**', 'waybill-test/waybill-json-cli-process.rkt']
   schedule:
     - cron: '43 4 * * *'
 
@@ -99,6 +99,22 @@ jobs:
           (only-in waybill/install/journaled-update apply-journaled-file-update! apply-journaled-directory-update! pending-update-phase recover-journaled-update!)
           (only-in waybill/packaging/reproducible-tar tar-directory->bytes gzip-archive-bytes)
           (only-in waybill/packaging/msix build-msix! build-msix-bundle!))'
+      - name: Check new installed 0.3 API
+        if: inputs.release_gate || (matrix.origin == 'candidate' && github.event_name == 'pull_request')
+        run: >-
+          racket -e '(require
+          (only-in waybill receive-artifact! fetch-https-bytes fetch-https-file!
+          exn:fail:waybill:transfer? exn:fail:waybill:transfer-operation
+          exn:fail:waybill:transfer-reason exn:fail:waybill:transfer-http-status
+          exn:fail:waybill:transfer-retry-after
+          retryable-transfer-failure? call-with-transfer-retry)
+          (only-in waybill/release-url release-sibling-url)
+          (only-in waybill/manifest/envelope default-envelope-maximum-bytes))
+          (unless (and (= default-envelope-maximum-bytes (* 4 1024 1024))
+          (equal? (release-sibling-url "https://example.com/releases/manifest.json" "signature")
+          "https://example.com/releases/signature")
+          (not (retryable-transfer-failure? #f)))
+          (error (quote consumer) "new API smoke failed"))'
       - name: Check installed CLI
         shell: bash
         run: |
