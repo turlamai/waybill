@@ -205,3 +205,42 @@ and publish; never move the v0.3.0 tag or bypass a gate.
 
 This is a source-package release. It does not certify production signing,
 all native bundle layouts, real product upgrades or framework adoption.
+
+## Consumer migration checkpoint (2026-12-09)
+
+The published v0.3.0 tag resolves to the immutable qualified commit
+`bcbf101a986ca10a26145341d7f5152072122ed2`. The v0.4.0 candidate is
+PR #79; do not use its unmerged APIs as a published dependency floor.
+
+A fresh read of the consumer repositories found the following:
+
+| Consumer | Main revision | Integration PR | Status at inspection |
+| --- | --- | --- | --- |
+| Glaze | `a90df3652887c83981a416294d4e244f107ea171` | [#216](https://github.com/turlamai/glaze/pull/216) | Open; conflicting with main, 11 commits behind; CI unsuccessful |
+| Rivet | `1be9720263154b232747e8e9c6b77f66f1d2a430` | [#510](https://github.com/turlamai/rivet/pull/510) | Open; 26 commits behind; existing head checks successful |
+
+Neither inspected main package declares Waybill in info.rkt. A stale PR's
+checks do not qualify a new merge result. Reconcile each PR in its own
+consumer repository against the current main, retaining existing public
+contracts and identity/signature policy, and repeat its source and actual
+upgrade acceptance. First qualify only artifact verification against a
+pinned v0.3.0 commit; do not simultaneously replace native installer
+ownership, runtime staging, process supervision or the lifecycle journal.
+
+For an isolated test installation, use a clean Racket user scope and an
+explicit Git revision (not an unpinned catalog source):
+
+```sh
+raco pkg install --scope user --auto --no-docs --name waybill \\
+  https://github.com/turlamai/waybill.git#bcbf101a986ca10a26145341d7f5152072122ed2
+raco pkg show --scope user waybill
+raco test -p waybill
+````
+
+The first migration should preserve the consumer's error translation,
+trusted manifest parsing, detached signature validation, download
+progress and cancellation semantics. Only after differential regression
+and exact-merge qualification should the consumer declare the tested
+published version floor. Product-specific real upgrade and signing
+acceptance remains open; no consumer modifications are implied by this
+checkpoint.

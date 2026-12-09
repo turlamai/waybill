@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Normalize cancellation event readiness independently of synchronization value arity, including zero or multiple values.
+
 ## 0.4
 
 - Extend the signed loopback TLS release fixture through Agent installation, health-probe rollback, authenticated raw recovery and verified removal.
