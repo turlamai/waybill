@@ -21,7 +21,33 @@ strings). Output is one JSON result object with @tt{schema_version},
 success, 2 for invalid requests, 3 for deliberate transfer failures,
 and 4 for other operational failures. Native exception messages are
 not included in machine output. Only advertised commands support this
-mode; human-mode packaging commands are unchanged. Callers must
+mode; human-mode packaging commands are unchanged.
+The optional @tt{--json-events} mode emits newline-delimited JSON
+records, flushed individually: zero or more @tt{download-progress}
+events with @tt{bytes_received} and @tt{expected_bytes}, then one
+@tt{result} record with the same success or error envelope and an
+@tt{event} field. Progress reports received bytes, not verification
+or publication. The process exit statuses are unchanged.
+@tt{--json build-archive ROOT DESTINATION FORMAT LAYOUT} additionally
+supports @tt{zip}, @tt{tar.gz}, @tt{tar.xz} and @tt{tar.bz2}, with
+@tt{directory} or @tt{contents} layout. Its result reports @tt{built},
+@tt{format} and @tt{layout}. The capability describes required native
+tools and trusted inputs; no signature, reproducibility or installation
+claim is implied. Native tools must be provided by the caller.
+Archive construction in event mode emits only a terminal record.
+
+All 12 native packaging commands also accept the original positional
+arguments in either machine mode. Capability discovery provides the
+command, argument names, native tool names, trusted-input requirement,
+and architecture or strategy choices where applicable. Native build
+results report @tt{built}, @tt{command} and @tt{format}; MSI additionally
+reports @tt{architecture}, and DMG reports @tt{strategy}. Native
+tool diagnostics are not serialized. These commands do not sign or
+install packages, provision toolchains, or guarantee that a native
+tool does not perform other actions from trusted build scripts.
+Run trusted build inputs in an appropriately isolated environment. Consumers
+must continuously drain stdout; the progress handoff is synchronous
+and a blocked output consumer may delay process completion. Callers must
 authenticate metadata before verifying or downloading artifacts.
 
 @section{API}
@@ -240,3 +266,112 @@ restart decision. It must be safe to retry. Recovery does not blindly
 replay external side effects. All cooperating operations share a
 persistent installation lock. These primitives address process
 interruption, not power-loss durability. Never remove the lock file.
+
+@section{Agent build environment discovery}
+
+@tt{raco waybill --json doctor} reports the host OS, runtime architecture
+and Racket version, and lists required and missing executables for every
+advertised builder variant. It uses executable lookup only, returns no
+filesystem paths, does not invoke tools and does not change the build
+environment. Missing tools do not cause a nonzero exit status. A report
+of @tt{tools-found} means only that the listed executables were located;
+versions, extensions, SDKs, codecs, permissions and trusted build inputs
+still require separate verification. Both machine output modes and the
+stdin request transport support this command.
+
+@section{Agent signature operations}
+
+@tt{--json verify-envelope ENVELOPE KEY_ID PUBLIC_KEY_FILE MAX_BYTES}
+verifies the bounded encoded envelope against the explicitly trusted
+key ID and raw 32-byte Ed25519 public key. The CLI limits the encoded
+input to at most the default 4 MiB envelope cap. Successful verification
+reports the payload byte count, not the payload, its interpretation or
+release eligibility. Rejected envelopes return exit status 3 and code
+@tt{envelope-rejected}; missing files and invalid public key files return
+operational failure (4). Invalid CLI arguments return 2.
+
+@tt{--json sign-gpg ARTIFACT DESTINATION KEY} optionally accepts
+@tt{--homedir DIRECTORY}. It delegates to the existing staged detached
+signature builder using caller-provisioned GPG keys and agent state.
+No passphrase or private key is accepted in either machine transport.
+Success means the builder published a detached signature, not that a
+recipient has independently authenticated it. Credential provisioning,
+key trust, and product policy remain caller-owned.
+
+@tt{--json sign-authenticode SOURCE DESTINATION CERTIFICATE_SHA1 TIMESTAMP_URL}
+and @tt{--json sign-notarize-dmg SOURCE DESTINATION IDENTITY NOTARY_PROFILE}
+reuse the staged native signing workflows. They require preconfigured
+certificate-store or keychain identities, respectively. Authenticode
+includes native verification; DMG includes signing, verification,
+notarization, stapling and final verification before publication.
+The CLI does not provision credentials or supply passwords. It does not
+claim recipient trust or installer qualification. The doctor report has
+a separate signers array for executable lookup, not credential checks.
+
+@section{Agent unmanaged single-file transactions}
+
+@tt{install-file} requires the source, destination, authenticated size
+and SHA-256, the literal @tt{quiescent}, and either @tt{absent} or the
+previous file's authenticated size and digest. The old-state check,
+staged-file verification and installed-file verification run under the
+shared lifecycle lock. This is a filesystem transaction, not a runtime
+health probe. @tt{uninstall-file} requires the installed size and digest
+and the same explicit quiescence assertion. The caller owns the trusted
+parent and process coordination. @tt{update-status} is a read-only
+snapshot of journal phase and reserved transaction markers, not a lock
+or recovery authorization. No native package manager, automatic process
+control, directory installation or journal recovery is exposed here.
+The @tt{recover-file} command requires explicit quiescence and either
+@tt{absent} or a trusted size/digest for the expected survivor.
+It checks the prospective surviving file under the lifecycle lock before
+raw transaction recovery and verifies the final state afterward.
+Conflicting or malformed markers, unexplained missing installations,
+and unfinished lifecycle journals are rejected. This is not an
+arbitrary rollback to a historical version.
+
+@section{Plain directory integrity}
+
+@tt{waybill/install/tree-integrity} exports @tt{directory-tree-sha256},
+@tt{verify-directory-tree!}, @tt{tree-integrity-profile},
+@tt{tree-integrity-maximum-entries} and the tree-integrity exception
+predicate and reason accessor. Supply @tt{#:maximum-bytes} to bound
+aggregate logical file size. The plain-tree-v1 profile hashes a canonical
+sorted tree record including the root, relative paths, empty directories,
+regular file SHA-256 and basic mode bits. It rejects unsupported names,
+links, special files, special permission bits and hard-linked regular
+files when reported by the filesystem. See the directory integrity
+specification in the repository for the exact encoding and limits.
+The machine command @tt{verify-directory ROOT SHA256 MAX_BYTES} checks
+an independently authenticated expected digest; it does not install
+or remove a directory. Keep trees quiescent and trusted. The profile
+is not a complete platform bundle, ACL or extended attribute verifier.
+
+@section{Agent plain directory transactions}
+
+The machine commands @tt{install-directory}, @tt{uninstall-directory}
+and @tt{recover-directory} require explicit quiescence and an authenticated
+plain-tree-v1 digest with a maximum aggregate file size. Installation
+requires an absent destination or verified old tree and consumes the
+prepared sibling directory after validation. Source and installed tree
+are checked before commit. Removal authenticates the installed tree.
+Raw recovery authenticates the expected survivor before recovery and
+checks the resulting state; explicit absence is supported. These commands
+are limited to caller-owned unmanaged plain trees and trusted markers,
+not arbitrary directories, user data or native package-manager trees.
+They do not perform runtime health checks or journaled lifecycle
+reconciliation. Unsupported platform bundle metadata remains outside
+the plain-tree-v1 profile.
+
+@section{Agent installation health probe}
+
+Both machine-mode install commands accept a trailing
+@tt{--probe EXECUTABLE SIZE SHA256 TIMEOUT_SECONDS} followed by zero or
+more argument strings. Supply an absolute path to a trusted short-lived
+diagnostic and independently authenticated size and digest. The integer
+timeout is 1 through 300 seconds. The probe is verified before mutation
+and before execution; the installed content is verified before and after
+the probe while the installation lock and rollback state are held.
+A nonzero exit or timeout raises a redacted @tt{health-probe-failed}
+operational error and triggers transaction rollback. No automatic restart,
+descendant supervision or sandbox is provided. The success result has
+@tt{health_probe_passed} set to true when a probe ran, otherwise JSON null.

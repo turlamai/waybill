@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- Add opt-in authenticated short-lived installation health probes to file and plain-directory Agent transactions, with rollback on nonzero exit or timeout and post-probe integrity verification.
+
+- Add authenticated Agent plain-directory installation, removal and raw recovery with shared locks, expected old state and bounded tree verification.
+
+- Add bounded plain-tree-v1 directory integrity digest/verification and Agent verify-directory command, rejecting links and unsupported filesystem entries.
+
+- Add guarded raw single-file transaction recovery with explicit quiescence and authenticated expected survivor; refuse lifecycle and opposite-kind conflicts.
+
+- Add authenticated unmanaged single-file install/removal with explicit quiescence and expected prior state, plus read-only update status in the Agent CLI.
+
+- Expose staged Authenticode and DMG signing/notarization in machine mode, and report signing executable availability without inspecting credentials.
+
+- Add bounded explicit-key Ed25519 envelope verification and preconfigured GPG detached signing to the machine CLI without accepting private key bytes or passphrases.
+
+- Add a read-only Agent doctor command reporting per-builder executable availability and missing tools without running tools or exposing paths.
+
+- Expose all 12 native installer/package builders through the Agent CLI with a unified capability registry, native-tool requirements and constrained positional arguments.
+
+- Add capability-discovered structured archive construction with format/layout choices and explicit native tool and trusted-input requirements.
+
+- Add opt-in newline-delimited Agent download progress events with flushed, single-writer output and a terminal JSON result; preserve ordinary JSON mode.
+
 ## 0.3
 
 - Reject truncated declared-length metadata and sidecar responses; share framing checks and disable transparent HTTP content decoding.
