@@ -167,3 +167,41 @@ provided by GitHub are the release artifacts; the package catalog remains
 an independently verified distribution origin. Pull requests validate
 release metadata without publication. Rerun or dispatch is a recovery
 option, not a normal manual tagging requirement.
+
+### Agent lifecycle composition fixture
+
+The loopback TLS signed-release fixture continues from caller-authenticated
+metadata and detached signature verification to machine-mode envelope
+verification, unmanaged file replacement, failed and successful precommit
+health probes, interrupted replacement recovery, and verified removal.
+The test checks the old installation survives a rejected probe, the
+candidate remains intact, incorrect survivor metadata refuses recovery,
+and the installed file is removed only after its digest is checked. It
+uses a synthetic local CA/key and a trusted test Racket executable; the
+interruption is a constructed filesystem state, not a process-kill test.
+This is conditional on the existing OpenSSL fixture prerequisite. It is
+not a production signing, native installer or actual application restart
+qualification. Independent product policy and trust are not replaced.
+
+## 0.4 candidate preparation
+
+The published stable v0.3.0 annotated tag resolves to
+`bcbf101a986ca10a26145341d7f5152072122ed2` (PRs #75 and #76).
+After publication, #77 and #78 were cumulatively integrated into main at
+`82482c057914001d1079638422a1f5de6de47472`; the final merge tree equals
+#78's qualified tree. Both exact PR heads passed the six source jobs,
+three independent candidate installs and three native Windows jobs.
+The cancelled macOS Racket 9.0 job on #78 passed on rerun.
+
+Prepare package version 0.4 and release tag v0.4.0 on a candidate branch
+with the composed signed TLS-to-Agent lifecycle acceptance fixture.
+The independent install workflow additionally imports the directory
+integrity API and validates the installed machine capability response,
+including the optional bounded health probe contract. Keep the previous
+0.3 and general installed-package smoke checks. The composed fixture and
+new checks must pass on the exact candidate, and the final merge tree must
+match it. Then allow the existing Release workflow to qualify exact main
+and publish; never move the v0.3.0 tag or bypass a gate.
+
+This is a source-package release. It does not certify production signing,
+all native bundle layouts, real product upgrades or framework adoption.
