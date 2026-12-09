@@ -17,6 +17,14 @@
              (not (and (string? passphrase)
                        (not (regexp-match? #rx"[\r\n\u0000]" passphrase)))))
     (error 'gpg-detach-sign! "passphrase must be a single line"))
+  ;; A supplied keyring must already be provisioned. Do not let a
+  ;; misspelled path create a new credential environment or stage output.
+  (define home
+    (and homedir
+         (begin
+           (unless (and (path-string? homedir) (directory-exists? homedir))
+             (raise-argument-error 'gpg-detach-sign! "existing keyring directory or #f" homedir))
+           (path->complete-path homedir))))
   (unless gpg (error 'gpg-detach-sign! "gpg was not found"))
   (define source (simplify-path (path->complete-path artifact)))
   (define target (simplify-path (path->complete-path destination)))
@@ -35,7 +43,7 @@
       (define output (build-path staging "signature.asc"))
       (define args
         (append (list "--batch" "--yes" "--armor" "--detach-sign")
-                (if homedir (list "--homedir" (path->string (path->complete-path homedir))) '())
+                (if home (list "--homedir" (path->string home)) '())
                 (if passphrase (list "--pinentry-mode" "loopback" "--passphrase-fd" "0") '())
                 (list "--local-user" key "--output" (path->string output)
                       "--" (path->string source))))

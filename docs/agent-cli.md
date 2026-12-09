@@ -237,7 +237,10 @@ No envelope contents, key IDs, keys, file paths or raw errors are returned.
 
 GPG signing uses the existing caller-provisioned keyring or GPG agent.
 KEY is a nonempty key selector, not a secret. Optional homedir selects an
-existing caller-controlled keyring environment. Neither CLI transport
+existing caller-controlled keyring environment. A nonexistent path or a
+non-directory path fails before output staging or native invocation
+(exit 4); Waybill does not create an explicit keyring directory.
+This checks directory existence, not credential readiness. Neither CLI transport
 accepts a passphrase or private-key bytes. The underlying builder uses an
 empty tool stdin and suppresses native diagnostics. It publishes a detached
 ASCII-armored signature only after successful native tool execution. Its
