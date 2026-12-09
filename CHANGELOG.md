@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4
+
 - Extend the signed loopback TLS release fixture through Agent installation, health-probe rollback, authenticated raw recovery and verified removal.
 
 - Add opt-in authenticated short-lived installation health probes to file and plain-directory Agent transactions, with rollback on nonzero exit or timeout and post-probe integrity verification.

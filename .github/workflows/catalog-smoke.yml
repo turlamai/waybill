@@ -115,6 +115,40 @@ jobs:
           "https://example.com/releases/signature")
           (not (retryable-transfer-failure? #f)))
           (error (quote consumer) "new API smoke failed"))'
+      - name: Check new installed 0.4 API and Agent capabilities
+        if: inputs.release_gate || (matrix.origin == 'candidate' && github.event_name == 'pull_request')
+        run: >-
+          racket -e '(require json
+          (only-in waybill/install/tree-integrity directory-tree-sha256 verify-directory-tree!
+          tree-integrity-profile tree-integrity-maximum-entries
+          exn:fail:tree-integrity? exn:fail:tree-integrity-reason)
+          (only-in waybill-cli/commands run-cli))
+          (unless (and (equal? tree-integrity-profile "plain-tree-v1")
+          (= tree-integrity-maximum-entries 16384))
+          (error (quote consumer) "directory profile mismatch"))
+          (define out (open-output-bytes))
+          (define status (parameterize ([current-output-port out])
+          (run-cli #("--json" "capabilities"))))
+          (define in (open-input-bytes (get-output-bytes out)))
+          (define record (read-json in))
+          (define result (hash-ref record (quote result)))
+          (define commands (hash-ref result (quote commands)))
+          (define names (map (lambda (c) (hash-ref c (quote name))) commands))
+          (unless (and (equal? status 0) (hash-ref record (quote ok))
+          (= (hash-ref record (quote schema_version)) 1)
+          (eof-object? (read-json in))
+          (member "json-events" (hash-ref result (quote output_modes)))
+          (andmap (lambda (name) (member name names))
+          (list "doctor" "build-archive" "sign-gpg" "verify-envelope"
+          "sign-authenticode" "sign-notarize-dmg" "install-file" "uninstall-file"
+          "recover-file" "update-status" "verify-directory" "install-directory"
+          "uninstall-directory" "recover-directory"))
+          (andmap (lambda (name)
+          (for/or ([spec (in-list commands)])
+          (and (equal? name (hash-ref spec (quote name)))
+          (equal? (hash-ref spec (quote probe_maximum_timeout_seconds) #f) 300))))
+          (list "install-file" "install-directory")))
+          (error (quote consumer) "Agent capability smoke failed"))'
       - name: Check installed CLI
         shell: bash
         run: |
