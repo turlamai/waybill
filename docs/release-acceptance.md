@@ -231,11 +231,11 @@ For an isolated test installation, use a clean Racket user scope and an
 explicit Git revision (not an unpinned catalog source):
 
 ```sh
-raco pkg install --scope user --auto --no-docs --name waybill \\
+raco pkg install --scope user --auto --no-docs --name waybill \
   https://github.com/turlamai/waybill.git#bcbf101a986ca10a26145341d7f5152072122ed2
 raco pkg show --scope user waybill
 raco test -p waybill
-````
+```
 
 The first migration should preserve the consumer's error translation,
 trusted manifest parsing, detached signature validation, download
