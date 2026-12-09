@@ -33,7 +33,12 @@ A failed response has an error object rather than a result:
 ```
 
 The process exit status is 0 on success, 2 for invalid requests, 3 for
-structured transfer or envelope verification failures and 4 for other operational failures. Transfer
+structured transfer, envelope verification or directory-integrity failures,
+and 4 for other operational failures. The capability field
+`exit_codes.transfer_failure` retains its version-1 name and numeric value
+3 for compatibility; it also covers the newer verification failure
+families. Consumers must inspect `error.code` before deciding whether
+an operation can be retried. Transfer
 error codes are the library reason symbols rendered as strings. HTTP status
 and Retry-After are null when absent; an unusable Retry-After is "invalid".
 Retryability describes the library classification, not permission to retry
@@ -122,8 +127,9 @@ The regression suite invokes the actual installed `raco waybill --json`
 command in a subprocess, with separate file-backed stdin, stdout and
 stderr. It checks discovery, a successful positional and stdin request,
 all four documented exit statuses, single-object output framing and
-unchanged artifact content. CLI changes also trigger exact-commit
-independent installation in the catalog consumer smoke workflow.
+unchanged artifact content. Library, CLI, regression test and package metadata changes trigger
+exact-commit independent installation in the catalog consumer smoke
+workflow.
 
 ## Structured native package construction
 
