@@ -1,9 +1,12 @@
 # Transfer cancellation
 
-The three public transfer entry points accept optional `#:cancel-evt`.
-The default `#f` preserves previous behavior. Supply a non-consuming
-event that remains ready after cancellation, not a channel carrying
-a single message or a consuming semaphore event.
+The four public transfer entry points (`receive-artifact!`,
+`download-artifact!`, `fetch-https-bytes` and `fetch-https-file!`) and
+the opt-in `call-with-transfer-retry` wrapper accept optional
+`#:cancel-evt`. The default `#f` preserves previous behavior. Supply a
+non-consuming event that remains ready after cancellation, not a channel
+carrying a single message or a consuming semaphore event. Readiness is
+the signal; zero, one or multiple synchronization results are ignored.
 
 ```racket
 (require waybill)

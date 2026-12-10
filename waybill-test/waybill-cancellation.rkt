@@ -36,6 +36,38 @@
                  (lambda ()
                    (fetch-https-bytes "https://example.invalid/a"
                                       #:maximum-bytes 3 #:cancel-evt 'bad)))
+      ;; Custom persistent events may return zero or several values.
+      ;; Neither the event payload nor its arity determines cancellation.
+      (for ([event (in-list
+                    (list (wrap-evt posted (lambda (_) (values)))
+                          (wrap-evt posted (lambda (_) (values #f 'ignored)))
+                          (wrap-evt posted (lambda (_) #f))))])
+        (check-exn (cancelled? 'receive-artifact!)
+                   (lambda ()
+                     (receive-artifact! (open-input-bytes #"abc") absent
+                                        #:size 3 #:sha256 digest #:maximum-bytes 3
+                                        #:cancel-evt event)))
+        (check-exn (cancelled? 'download-artifact!)
+                   (lambda ()
+                     (download-artifact! "https://example.invalid/a" absent
+                                         #:size 3 #:sha256 digest #:maximum-bytes 3
+                                         #:cancel-evt event)))
+        (check-exn (cancelled? 'fetch-https-bytes)
+                   (lambda ()
+                     (fetch-https-bytes "https://example.invalid/a"
+                                        #:maximum-bytes 3 #:cancel-evt event)))
+        (check-exn (cancelled? 'fetch-https-file!)
+                   (lambda ()
+                     (fetch-https-file! "https://example.invalid/a" absent
+                                        #:maximum-bytes 3 #:sha256 #f
+                                        #:cancel-evt event)))
+        (define attempts 0)
+        (check-exn (cancelled? 'call-with-transfer-retry)
+                   (lambda ()
+                     (call-with-transfer-retry
+                      (lambda () (set! attempts (add1 attempts)))
+                      #:cancel-evt event)))
+        (check-equal? attempts 0))
       (check-false (directory-exists? (build-path root "absent")))
       (define-values (in out) (make-pipe))
       (define ready (make-semaphore 0))

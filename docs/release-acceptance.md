@@ -15,8 +15,9 @@ At the exact candidate commit:
   checksum, while separate catalog jobs check the public catalog origin.
   Manual dispatch accepts a full commit SHA for candidate-only checks or
   an empty input for catalog-only checks. Scheduled runs test the catalog.
-  Same-repository pull requests changing the workflow, package version or
-  CLI run candidate-only checks against the PR head commit, before merge. Both origins install
+  Same-repository pull requests changing the workflow, package metadata,
+  library, CLI or regression tests run candidate-only checks against the
+  PR head commit, before merge. Both origins install
   into user scope without checking out the repository. The candidate
   checksum is read from the documented package database API.
 - Pass native package qualification where applicable. DEB, RPM, NSIS,
@@ -205,3 +206,65 @@ and publish; never move the v0.3.0 tag or bypass a gate.
 
 This is a source-package release. It does not certify production signing,
 all native bundle layouts, real product upgrades or framework adoption.
+
+## Consumer migration checkpoint (2026-12-09)
+
+The published v0.3.0 tag resolves to the immutable qualified commit
+`bcbf101a986ca10a26145341d7f5152072122ed2`. The v0.4.0 candidate is
+PR #79; do not use its unmerged APIs as a published dependency floor.
+
+A fresh read of the consumer repositories found the following:
+
+| Consumer | Main revision | Integration PR | Status at inspection |
+| --- | --- | --- | --- |
+| Glaze | `a90df3652887c83981a416294d4e244f107ea171` | [#216](https://github.com/turlamai/glaze/pull/216) | Open; conflicting with main, 11 commits behind; CI unsuccessful |
+| Rivet | `1be9720263154b232747e8e9c6b77f66f1d2a430` | [#510](https://github.com/turlamai/rivet/pull/510) | Open; 26 commits behind; existing head checks successful |
+
+Neither inspected main package declares Waybill in info.rkt. A stale PR's
+checks do not qualify a new merge result. Reconcile each PR in its own
+consumer repository against the current main, retaining existing public
+contracts and identity/signature policy, and repeat its source and actual
+upgrade acceptance. First qualify only artifact verification against a
+pinned v0.3.0 commit; do not simultaneously replace native installer
+ownership, runtime staging, process supervision or the lifecycle journal.
+
+For an isolated test installation, use a clean Racket user scope and an
+explicit Git revision (not an unpinned catalog source):
+
+```sh
+raco pkg install --scope user --auto --no-docs --name waybill \
+  https://github.com/turlamai/waybill.git#bcbf101a986ca10a26145341d7f5152072122ed2
+raco pkg show --scope user waybill
+raco test -p waybill
+```
+
+The first migration should preserve the consumer's error translation,
+trusted manifest parsing, detached signature validation, download
+progress and cancellation semantics. Only after differential regression
+and exact-merge qualification should the consumer declare the tested
+published version floor. Product-specific real upgrade and signing
+acceptance remains open; no consumer modifications are implied by this
+checkpoint.
+
+## 0.4.1 maintenance candidate
+
+Stable v0.4.0 was published on 2026-12-09 at 21:30:54 UTC. The
+annotated tag resolves to `21c5de82cde5cf53b40be750230179bdddca030c`.
+The v0.4.1 candidate is cumulative: it includes the cancellation
+readiness fix and independent-install trigger correction from #80
+and the explicit GPG keyring preflight from #81. No machine-protocol
+version or public command shape is changed. Existing valid GPG keyring
+paths and cancellation events retain their documented behavior.
+
+At inspection, #80 passed all three independent installs and five
+source jobs; #81 passed two independent installs and five source jobs.
+Their remaining macOS jobs were cancelled, not reported as assertion
+failures. These incomplete matrices alone are insufficient for release.
+Rather than repeatedly qualify partial stacks, run the full source,
+independent-install, native Windows and metadata gates on the cumulative
+patch candidate. Confirm the exact dependency heads are ancestors, the
+candidate merge tree equals the qualified head tree and every required
+job passes. Only then integrate the cumulative candidate and let the
+exact-main release workflow publish v0.4.1. Do not retag v0.4.0 or treat
+cancelled checks as passing. Production credentials and downstream real
+product upgrade acceptance remain separate.

@@ -36,7 +36,9 @@
 (define (check-cancel-event who event)
   (unless (or (not event) (evt? event))
     (raise-argument-error who "(or/c #f evt?)" event))
-  (if event (handle-evt event (lambda (_) 'cancelled)) never-evt))
+  ;; An event can produce zero, one or several synchronization values.
+  ;; Readiness, not its payload or arity, is the cancellation signal.
+  (if event (handle-evt event (lambda _ 'cancelled)) never-evt))
 
 (define (raise-cancelled who)
   (transfer-error who 'cancelled #f "transfer cancelled"))

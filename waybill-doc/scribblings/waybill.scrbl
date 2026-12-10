@@ -18,7 +18,8 @@ from standard input through EOF. A request contains the fields
 @tt{schema_version} (1), @tt{command}, and @tt{args} (an array of
 strings). Output is one JSON result object with @tt{schema_version},
 @tt{ok}, and either @tt{result} or @tt{error}. Exit codes are 0 for
-success, 2 for invalid requests, 3 for deliberate transfer failures,
+success, 2 for invalid requests, 3 for deliberate transfer, envelope
+verification or directory-integrity failures,
 and 4 for other operational failures. Native exception messages are
 not included in machine output. Only advertised commands support this
 mode; human-mode packaging commands are unchanged.
