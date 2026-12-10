@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.2
+
 - Reject MSI output paths that alias the WiX source before invoking WiX or creating staging files, preserving the caller's source.
 
 - Document and regression-test the consumer transfer adapter compatibility contract, including signed-size bounds, read-only validators and structured error translation.

@@ -291,3 +291,27 @@ error translation, ensure signature validators return a non-false value
 only after actual verification, and never report success at 100% progress.
 This fixture is independent of either consumer and does not certify its
 wire format, native installation, identity or actual upgrade behavior.
+
+## 0.4.2 maintenance candidate
+
+The v0.4.1 candidate passed all 12 source, independent install and
+native Windows jobs and was merged at
+`7309843c922fce7e4ff6b1b3b88bc8e5c519c0c6`. At this checkpoint its
+stable release is not yet visible. Keep main unchanged until publication
+is confirmed, including the annotated tag target. The Release workflow
+supports manual main-only dispatch and scheduled retry; do not create a
+manual tag to bypass qualification.
+
+PR #84 cumulatively includes #83's consumer compatibility regression and
+the MSI explicit source/output alias guard. Its previous exact head
+`9e69e615977ae70beeebb9da03cd6d0a16993084` passed all 12 jobs and
+Release preflight after a Windows Racket 9.3 rerun. The original Windows
+failure occurred during package installation and native certificate-store
+loading, not an MSI assertion. No TLS verification workaround is used.
+The #83 exact head is an ancestor. Prepare the canonical 0.4.2 metadata
+on the existing #84 branch, and qualify the updated head independently.
+Once v0.4.1 is published, retarget to main, confirm ancestor and exact-tree
+equality, integrate cumulatively, and allow exact-main release qualification.
+This patch changes neither the machine schema version nor the supported
+command shapes. Native signing and real consumer upgrades remain distinct
+acceptance gates.

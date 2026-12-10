@@ -2,8 +2,8 @@
 
 (define name "waybill")
 (define collection 'multi)
-(define version "0.4.1")
-(define release-version "0.4.1")
+(define version "0.4.2")
+(define release-version "0.4.2")
 (define pkg-desc "Framework-neutral software packaging, signing and update primitives")
 (define pkg-authors '(turlamai))
 (define license 'MIT)
