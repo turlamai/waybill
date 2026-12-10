@@ -152,7 +152,11 @@ requirements, not runtime availability probes.
 | build-dmg | APP DESTINATION VOLUME_NAME [sized] | ditto, hdiutil; du for sized |
 | build-pkg | ROOT DESTINATION IDENTIFIER VERSION INSTALL_LOCATION | pkgbuild |
 
-MSI architecture choices are x64, arm64 and x86. DMG defaults to srcfolder
+MSI architecture choices are x64, arm64 and x86. The MSI output must
+not alias its WiX source; lexical and existing file-identity aliases
+are rejected before staging or tool invocation. This check protects the
+explicit source, not every file referenced by a caller-owned template.
+Use stable, trusted source and output paths. DMG defaults to srcfolder
 and accepts the optional positional literal sized. Discovery distinguishes
 optional arguments from required ones; the tools array lists required base
 tools and the optional_tools object describes conditional requirements.

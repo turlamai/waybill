@@ -37,5 +37,39 @@
       (check-equal? (build-msi! source dest #:architecture "arm64"
                                 #:wix 'fixture #:run (runner #t)) dest)
       (check-equal? (file->string dest) "new")
+      (check-equal? (length (directory-list scratch)) 2)
+      (define invoked 0)
+      (define (unexpected-run . args)
+        (set! invoked (add1 invoked))
+        (error 'test "unexpected WiX invocation"))
+      (define (reject-alias output)
+        (check-exn #rx"must not alias WiX source"
+                   (lambda ()
+                     (build-msi! source output #:architecture "arm64"
+                                 #:wix 'fixture #:run unexpected-run)))
+        (check-equal? invoked 0)
+        (check-equal? (file->string source) "source")
+        (check-equal? (file->string dest) "new"))
+      (reject-alias source)
+      (reject-alias (build-path scratch 'same "product.wxs"))
+      (parameterize ([current-directory scratch])
+        (reject-alias "product.wxs"))
+      ;; Creating symbolic links on Windows may require extra privileges.
+      (unless (eq? (system-type 'os) 'windows)
+        (define alias (build-path scratch "alias.wxs"))
+        (make-file-or-directory-link source alias)
+        (reject-alias alias)
+        (check-true (link-exists? alias))
+        (delete-file alias)
+        ;; The reverse direction must also detect file identity.
+        (define input-link (build-path scratch "input.wxs"))
+        (make-file-or-directory-link source input-link)
+        (check-exn #rx"must not alias WiX source"
+                   (lambda ()
+                     (build-msi! input-link source #:architecture "arm64"
+                                 #:wix 'fixture #:run unexpected-run)))
+        (check-equal? invoked 0)
+        (check-equal? (file->string source) "source")
+        (delete-file input-link))
       (check-equal? (length (directory-list scratch)) 2))
     (lambda () (delete-directory/files scratch))))
