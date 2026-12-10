@@ -15,3 +15,9 @@ policy at the adapter boundary. It is not a Glaze or Rivet wire-format parity
 test and does not exercise real network transport, native installers,
 process interruption or production signing credentials. Those remain
 separate acceptance gates.
+
+For focused integration regression without a network or a consumer
+checkout, see `waybill-test/waybill-consumer-transfer-contract.rkt`.
+It verifies product-owned error translation by structured reason,
+read-only signature callback ordering, exact callback exception identity,
+progress before rejection, destination preservation and cancellation.

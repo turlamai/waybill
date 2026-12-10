@@ -268,3 +268,26 @@ job passes. Only then integrate the cumulative candidate and let the
 exact-main release workflow publish v0.4.1. Do not retag v0.4.0 or treat
 cancelled checks as passing. Production credentials and downstream real
 product upgrade acceptance remain separate.
+
+## Consumer checkpoint (2026-12-10)
+
+Glaze main `ff7e08bfd533f123c7df6d98cda3345555e5a4f9` now declares
+Waybill >= 0.3 and its update.rkt imports and uses verify-artifact! and
+download-artifact!, translating size-mismatch and digest-mismatch by
+structured reason and preserving its own Ed25519 signature callback.
+Its wrapper passes progress, cancellation, explicit CA and network deadlines
+through to Waybill. This supersedes the earlier no-dependency baseline;
+it is not proof of a real upgrade or native signing acceptance. The older
+Glaze #216 remains open and conflicts with main; reconcile or close it in
+that repository rather than merge stale changes. Rivet main
+`1be9720263154b232747e8e9c6b77f66f1d2a430` still does not declare Waybill;
+its #510 remains open, and its updater still implements transfer and
+integrity operations locally.
+
+Use the transfer adapter compatibility contract and its regression test
+as the migration baseline. Specifically distinguish overlong transfer
+(byte-limit) from short body (size-mismatch) when preserving historical
+error translation, ensure signature validators return a non-false value
+only after actual verification, and never report success at 100% progress.
+This fixture is independent of either consumer and does not certify its
+wire format, native installation, identity or actual upgrade behavior.

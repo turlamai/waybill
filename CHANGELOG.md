@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Document and regression-test the consumer transfer adapter compatibility contract, including signed-size bounds, read-only validators and structured error translation.
+
 ## 0.4.1
 
 - Reject nonexistent or non-directory explicit GPG keyring paths before staging output or invoking the signing tool.

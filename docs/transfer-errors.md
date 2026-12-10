@@ -51,3 +51,31 @@ not be retried as transient network errors, and even retryable-looking
 timeouts require a caller-owned bounded retry and cancellation policy.
 
 HTTP failure exceptions additionally expose `exn:fail:waybill:transfer-retry-after` (nonnegative exact seconds, `#f` for absent, or `invalid` for unusable values). For explicit opt-in retries, see [bounded transfer retry](transfer-retry.md).
+
+## Adapter compatibility contract
+
+When migrating an existing downloader, distinguish the authenticated size
+from the configured maximum. The maximum bounds allowed signed metadata;
+the signed size itself bounds the artifact body. A shorter artifact fails
+with size-mismatch; an overlong body fails with byte-limit before writing
+bytes beyond the signed size. A digest mismatch is checked before caller
+validation. Unknown-size sidecars instead use their explicit maximum and
+transport framing checks. Do not conflate these cases with HTTP status or
+native TLS errors, or assume the operation field is the outer API name.
+
+A validation callback receives the private staged file for transfer APIs
+or the supplied path for verify-artifact!. Return false to reject, or any
+single non-false value (including void or the path) to accept. A callback
+exception propagates unchanged. A validator must be read-only: do not
+modify, rename or retain ownership of the file, or mutate installation
+state. Waybill checks size and SHA-256 before invoking it and does not
+rehash after arbitrary caller validation. The callback must complete before
+publication and tolerate interruption in the network worker. Progress is
+advisory: even the signed byte count may precede digest/signature rejection.
+Use only a successful transfer return as permission to advance to the next
+product-owned gate. Never make trust decisions from progress or retry a
+rejected signature as a transient network failure.
+
+See the installed consumer regression in
+`waybill-test/waybill-consumer-transfer-contract.rkt` for the error
+translation, callback ordering, result-path and preservation contract.
