@@ -245,3 +245,26 @@ and exact-merge qualification should the consumer declare the tested
 published version floor. Product-specific real upgrade and signing
 acceptance remains open; no consumer modifications are implied by this
 checkpoint.
+
+## 0.4.1 maintenance candidate
+
+Stable v0.4.0 was published on 2026-12-09 at 21:30:54 UTC. The
+annotated tag resolves to `21c5de82cde5cf53b40be750230179bdddca030c`.
+The v0.4.1 candidate is cumulative: it includes the cancellation
+readiness fix and independent-install trigger correction from #80
+and the explicit GPG keyring preflight from #81. No machine-protocol
+version or public command shape is changed. Existing valid GPG keyring
+paths and cancellation events retain their documented behavior.
+
+At inspection, #80 passed all three independent installs and five
+source jobs; #81 passed two independent installs and five source jobs.
+Their remaining macOS jobs were cancelled, not reported as assertion
+failures. These incomplete matrices alone are insufficient for release.
+Rather than repeatedly qualify partial stacks, run the full source,
+independent-install, native Windows and metadata gates on the cumulative
+patch candidate. Confirm the exact dependency heads are ancestors, the
+candidate merge tree equals the qualified head tree and every required
+job passes. Only then integrate the cumulative candidate and let the
+exact-main release workflow publish v0.4.1. Do not retag v0.4.0 or treat
+cancelled checks as passing. Production credentials and downstream real
+product upgrade acceptance remain separate.

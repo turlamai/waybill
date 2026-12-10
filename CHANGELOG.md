@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.1
+
 - Reject nonexistent or non-directory explicit GPG keyring paths before staging output or invoking the signing tool.
 
 - Run independent exact-revision installation checks for library and regression-test changes as well as CLI changes; clarify the compatible version-1 exit code 3 contract.
