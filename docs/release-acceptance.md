@@ -315,3 +315,29 @@ equality, integrate cumulatively, and allow exact-main release qualification.
 This patch changes neither the machine schema version nor the supported
 command shapes. Native signing and real consumer upgrades remain distinct
 acceptance gates.
+
+## 0.4.3 maintenance candidate
+
+Stable v0.4.1 was published at 2026-12-10 23:09:12 UTC; its
+annotated tag resolves to `7309843c922fce7e4ff6b1b3b88bc8e5c519c0c6`.
+The cumulative v0.4.2 PR #84 passed all 12 qualification jobs and
+metadata preflight, and main `bb13b2ec28991951343f244e4835b67fdcb895e2`
+matches the qualified tree. At this checkpoint the v0.4.2 release and
+tag are not yet visible. Preserve main until publication is confirmed.
+
+The sole v0.4.3 behavior change is the shared response-header policy for
+selected artifacts (#85). Its exact previous head
+`ab086c205e5aaa7ca8015d7260981710256b9c5e` passed
+[source CI](https://github.com/turlamai/waybill/actions/runs/48714475391),
+[independent installations](https://github.com/turlamai/waybill/actions/runs/48714475406)
+and [release preflight](https://github.com/turlamai/waybill/actions/runs/48714475361).
+Its merge candidate tree matched that qualified head. This is not a
+claim of complete underlying HTTP framing validation. No machine schema
+or command argument changes are introduced. Prepare canonical package
+and release metadata on the same branch and require fresh exact-head
+qualification, including native Windows qualification triggered by the
+metadata change. Confirm the v0.4.2 annotated tag target and exact merge
+tree before merging. Keep production credential and real consumer upgrade
+acceptance separate. Do not create a manual release tag or weaken any
+gate. Prefer stable maintenance and actual consumer evidence over new
+feature work.
