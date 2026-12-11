@@ -137,7 +137,10 @@ automatically unless the caller opts in.
 
 @section{Bounded metadata fetch}
 
-The metadata and streaming file fetches validate a declared Content-Length
+All HTTPS retrieval APIs validate response headers. Selected artifact downloads
+reject a declared Content-Length inconsistent with the authenticated size
+before progress or validation callbacks; streamed size and SHA-256 checks
+remain mandatory. The metadata and streaming file fetches validate a declared Content-Length
 against the cap and actual received byte count. They reject duplicate
 lengths, simultaneous length and transfer coding, unsolicited content
 encodings and transfer codings other than a single chunked coding.

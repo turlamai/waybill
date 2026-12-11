@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Apply the shared HTTPS response-header policy to selected artifact downloads, rejecting unsupported framing and declared lengths inconsistent with the authenticated size before progress or signature validation.
+
 ## 0.4.2
 
 - Reject MSI output paths that alias the WiX source before invoking WiX or creating staging files, preserving the caller's source.
