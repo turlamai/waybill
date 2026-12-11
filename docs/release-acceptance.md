@@ -268,3 +268,50 @@ job passes. Only then integrate the cumulative candidate and let the
 exact-main release workflow publish v0.4.1. Do not retag v0.4.0 or treat
 cancelled checks as passing. Production credentials and downstream real
 product upgrade acceptance remain separate.
+
+## Consumer checkpoint (2026-12-10)
+
+Glaze main `ff7e08bfd533f123c7df6d98cda3345555e5a4f9` now declares
+Waybill >= 0.3 and its update.rkt imports and uses verify-artifact! and
+download-artifact!, translating size-mismatch and digest-mismatch by
+structured reason and preserving its own Ed25519 signature callback.
+Its wrapper passes progress, cancellation, explicit CA and network deadlines
+through to Waybill. This supersedes the earlier no-dependency baseline;
+it is not proof of a real upgrade or native signing acceptance. The older
+Glaze #216 remains open and conflicts with main; reconcile or close it in
+that repository rather than merge stale changes. Rivet main
+`1be9720263154b232747e8e9c6b77f66f1d2a430` still does not declare Waybill;
+its #510 remains open, and its updater still implements transfer and
+integrity operations locally.
+
+Use the transfer adapter compatibility contract and its regression test
+as the migration baseline. Specifically distinguish overlong transfer
+(byte-limit) from short body (size-mismatch) when preserving historical
+error translation, ensure signature validators return a non-false value
+only after actual verification, and never report success at 100% progress.
+This fixture is independent of either consumer and does not certify its
+wire format, native installation, identity or actual upgrade behavior.
+
+## 0.4.2 maintenance candidate
+
+The v0.4.1 candidate passed all 12 source, independent install and
+native Windows jobs and was merged at
+`7309843c922fce7e4ff6b1b3b88bc8e5c519c0c6`. At this checkpoint its
+stable release is not yet visible. Keep main unchanged until publication
+is confirmed, including the annotated tag target. The Release workflow
+supports manual main-only dispatch and scheduled retry; do not create a
+manual tag to bypass qualification.
+
+PR #84 cumulatively includes #83's consumer compatibility regression and
+the MSI explicit source/output alias guard. Its previous exact head
+`9e69e615977ae70beeebb9da03cd6d0a16993084` passed all 12 jobs and
+Release preflight after a Windows Racket 9.3 rerun. The original Windows
+failure occurred during package installation and native certificate-store
+loading, not an MSI assertion. No TLS verification workaround is used.
+The #83 exact head is an ancestor. Prepare the canonical 0.4.2 metadata
+on the existing #84 branch, and qualify the updated head independently.
+Once v0.4.1 is published, retarget to main, confirm ancestor and exact-tree
+equality, integrate cumulatively, and allow exact-main release qualification.
+This patch changes neither the machine schema version nor the supported
+command shapes. Native signing and real consumer upgrades remain distinct
+acceptance gates.

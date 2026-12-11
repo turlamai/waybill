@@ -36,6 +36,13 @@
   (unless wix (error 'build-msi! "WiX Toolset was not found"))
   (define input (path->complete-path source))
   (define target (path->complete-path destination))
+  ;; Match the NSIS and signing builders: never publish output over the
+  ;; caller's input, including a lexical alias or an existing file alias.
+  (when (or (equal? (simplify-path input) (simplify-path target))
+            (and (file-exists? target)
+                 (equal? (file-or-directory-identity input)
+                         (file-or-directory-identity target))))
+    (error 'build-msi! "output must not alias WiX source"))
   (make-parent-directory* target)
   (define staging #f)
   (dynamic-wind
