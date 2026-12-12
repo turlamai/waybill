@@ -178,7 +178,48 @@
             (display-to-file "previous" dest #:exists 'replace)
             (check-exn #rx"HTTPS" (lambda () (bounded-download "downgrade")))
             (check-equal? (file->bytes dest) #"previous")
+            ;; Selected artifacts enforce the same header policy as sidecars,
+            ;; with the signed size (not the configured ceiling) as cap.
             (define before (directory-list root))
+            (define validated 0)
+            (define reports '())
+            (define (signed-download route #:size [size 3])
+              (download-artifact! (format "https://localhost:~a/~a" port route) dest
+                                  #:size size #:sha256 release-digest
+                                  #:maximum-bytes 8 #:connect-timeout-seconds 10
+                                  #:total-timeout-seconds 30
+                                  #:trusted-ca-file (p "server.pem")
+                                  #:validate (lambda (_) (set! validated (add1 validated)))
+                                  #:on-progress (lambda (n) (set! reports (cons n reports)))))
+            (define (artifact-failure reason [operation 'download-artifact!])
+              (lambda (e)
+                (and (exn:fail:waybill:transfer? e)
+                     (eq? operation (exn:fail:waybill:transfer-operation e))
+                     (eq? reason (exn:fail:waybill:transfer-reason e))
+                     (not (retryable-transfer-failure? e)))))
+            (for ([route (in-list '("duplicate-length" "unexpected-encoding"
+                                   "ambiguous-framing" "unsupported-transfer"))])
+              (check-exn (artifact-failure 'response-framing)
+                         (lambda () (signed-download route))))
+            (check-exn (artifact-failure 'byte-limit)
+                       (lambda () (signed-download "artifact" #:size 2)))
+            (check-exn (artifact-failure 'size-mismatch)
+                       (lambda () (signed-download "empty")))
+            (check-equal? reports '())
+            (check-equal? validated 0)
+            (check-exn (artifact-failure 'size-mismatch 'verify-artifact!)
+                       (lambda () (signed-download "truncated")))
+            (check-equal? validated 0)
+            (check-equal? (file->bytes dest) #"previous")
+            (check-equal? (directory-list root) before)
+            (for ([route (in-list '("artifact" "chunked" "close-delimited" "redirect"))])
+              (set! reports '())
+              (check-equal? (signed-download route) dest)
+              (check-equal? (file->bytes dest) #"abc")
+              (check-equal? (reverse reports) '(0 3)))
+            (check-equal? validated 4)
+            (display-to-file "previous" dest #:exists 'replace)
+            (check-equal? (directory-list root) before)
             (define (fetch route #:limit [limit 3] #:host [host "localhost"]
                            #:ca [ca (p "server.pem")])
               (fetch-https-bytes (format "https://~a:~a/~a" host port route)

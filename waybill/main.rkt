@@ -306,7 +306,14 @@
   (check-cancelled! 'download-artifact! cancel)
   (call-with-staged-download!
    'download-artifact! url destination context connect total cancel
-   (lambda (in _headers staged)
+   (lambda (in headers staged)
+     ;; Apply the same response-header policy as metadata/sidecar fetches.
+     ;; The signed size is the effective cap; an accepted body must also
+     ;; match that size, so a declared length must equal it.
+     (define length (response-length 'download-artifact! headers size))
+     (when (and length (< length size))
+       (transfer-error 'download-artifact! 'size-mismatch #f
+                       "artifact size does not match authenticated metadata"))
      (receive-artifact! in staged #:size size #:sha256 digest
                         #:maximum-bytes maximum #:validate validate
                         #:on-progress progress #:progress-every progress-every

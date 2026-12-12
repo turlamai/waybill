@@ -13,7 +13,7 @@ exported from `waybill` instead of parsing message strings.
 | `total-timeout` | Body or outer network deadline exceeded |
 | `byte-limit` | Response exceeds permitted body size |
 | `invalid-size-limit` | Invalid authenticated size or configured limit |
-| `size-mismatch` | Actual size differs from authenticated size |
+| `size-mismatch` | Actual size differs from authenticated size, or declared size is smaller |
 | `digest-mismatch` | SHA-256 differs from authenticated digest |
 | `validation-rejected` | Caller validation returned false |
 | `url-policy` | Initial or redirected URL violates HTTPS policy |
@@ -21,7 +21,7 @@ exported from `waybill` instead of parsing message strings.
 | `redirect-location` | Redirect lacks Location |
 | `http-status` | Unexpected HTTP response status |
 | `invalid-http-status` | HTTP status not recognized by Waybill |
-| `response-framing` | Unsupported or ambiguous response framing in metadata or file retrieval |
+| `response-framing` | Unsupported or ambiguous response framing in HTTPS retrieval |
 | `response-length-mismatch` | Streamed byte count differs from Content-Length |
 
 `exn:fail:waybill:transfer-operation` identifies the operation that
@@ -59,8 +59,14 @@ from the configured maximum. The maximum bounds allowed signed metadata;
 the signed size itself bounds the artifact body. A shorter artifact fails
 with size-mismatch; an overlong body fails with byte-limit before writing
 bytes beyond the signed size. A digest mismatch is checked before caller
-validation. Unknown-size sidecars instead use their explicit maximum and
-transport framing checks. Do not conflate these cases with HTTP status or
+validation. All HTTPS retrieval APIs reject ambiguous or unsupported
+response headers. Selected artifacts also reject a declared Content-Length
+larger than the signed size as byte-limit, or smaller as size-mismatch,
+before progress or validation callbacks. The streamed size and digest
+are still checked even with a matching header. Unknown-size sidecars use
+their explicit maximum and compare any declared length to streamed bytes.
+The HTTP library remains responsible for chunk framing and underlying
+allocations; these checks are not a complete HTTP parser. Do not conflate these cases with HTTP status or
 native TLS errors, or assume the operation field is the outer API name.
 
 A validation callback receives the private staged file for transfer APIs
